@@ -54,7 +54,7 @@ const round = (value) => Math.round(value * 1000) / 1000;
 const roundPoint = ({ x, y, z }) => ({ x: round(x), y: round(y), z: round(z) });
 
 // Lacet 0 : regard vers la baie (z négatif). Tangage positif : regard vers le haut.
-function aimDirection(yaw, pitch) {
+export function aimDirection(yaw, pitch) {
   return {
     x: -Math.sin(yaw) * Math.cos(pitch),
     y: Math.sin(pitch),
@@ -67,6 +67,13 @@ function worldMove({ x, z }, yaw) {
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
   return { x: x * cos + z * sin, z: z * cos - x * sin };
+}
+
+// Inverse de worldMove : les entrées qui font avancer dans une direction du monde.
+export function worldToView({ x, z }, yaw) {
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+  return { x: x * cos - z * sin, z: x * sin + z * cos };
 }
 
 function eyeOf(body) {

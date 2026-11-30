@@ -32,6 +32,7 @@
 
 import { ROUNDS_PER_GAME, TICK_RATE, TIMINGS } from '../config.js';
 import hangarEscape from './HangarEscape.js';
+import { createPilot as createHangarPilot } from './HangarEscapeBot.js';
 import HolographicProtocols from './HolographicProtocols.js';
 import { createPilot as createHolographicPilot } from './HolographicProtocolsBot.js';
 import { rankPerformances, rankRound, rankStandings } from './scoring.js';
@@ -41,7 +42,10 @@ import { rankPerformances, rankRound, rankStandings } from './scoring.js';
 export const MINI_GAMES = Object.freeze([HolographicProtocols, hangarEscape]);
 
 // Pilotes des bots. Sans pilote, les bots d'un mini-jeu restent immobiles.
-const BOT_PILOTS = new Map([[HolographicProtocols.id, createHolographicPilot]]);
+const BOT_PILOTS = new Map([
+  [HolographicProtocols.id, createHolographicPilot],
+  [hangarEscape.id, createHangarPilot],
+]);
 
 const MAX_STEPS_PER_FRAME = 5;
 

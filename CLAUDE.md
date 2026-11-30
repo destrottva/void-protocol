@@ -27,6 +27,8 @@ server/                      Serveur de jeu
     HolographicProtocolsBot.js  Pilote des bots de « Protocoles Holographiques »
     HangarEscape.js          Mini-jeu « Traversée sous Haute Surveillance » et ses rotations
     HangarMap.js             Carte du hangar : obstacles, poste de tir, sas
+    HangarEscapeBot.js       Pilotes des bots du hangar : Fuyard et Chasseur
+    HangarPaths.js           Grille de déplacement des bots du hangar : visibilité et chemins
     shared/
       avatarPhysics.js       Physique des avatars sur plateforme (vue plongeante)
       boxPhysics.js          Physique parmi des obstacles, accroupissement, lancer de rayon
@@ -499,6 +501,28 @@ collisions et des tirs)
 Après la dernière rotation, le classement de l'épreuve (performance, puis éliminations
 causées, puis ex æquo ; tous premiers si personne n'a marqué) distribue le barème officiel.
 Tout joueur encore dans le salon ayant disputé au moins une rotation est classé.
+
+**Bots** (`HangarEscapeBot.js`, chemins et visibilité dans `HangarPaths.js`)
+
+- Fuyard :
+  - pendant la préparation, il s'agite dans la zone de départ ; au `GO`, il s'élance après
+    0,6 s au plus ;
+  - il suit un chemin calculé sur la carte, qui préfère les zones peu visibles depuis la
+    baie et l'abri des murets, avec des préférences propres à chaque bot ;
+  - il s'accroupit 0,6 à 1,5 s derrière les murets qu'il longe, et tant qu'il est dans un
+    conduit ; il ne saute pas ;
+  - ralenti sous 1 unité par seconde pendant 1 s, il s'écarte et recalcule sa route.
+- Chasseur :
+  - immobile pendant la préparation ; sans cible, il balaie le hangar du regard et change de
+    poste de temps en temps ;
+  - il ne vise que des Fuyards réellement visibles, après 0,35 à 0,7 s de réaction, et garde
+    0,5 s en mémoire une cible qui disparaît ;
+  - sa visée tourne à 2,5 radians par seconde au plus, avec une erreur qui se resserre
+    pendant le suivi ;
+  - il zoome pour viser (son laser prévient la cible) et tire dès que la recharge est prête
+    et la cible alignée, en transmettant `viewTime` comme un joueur ;
+  - deux bots Chasseurs évitent de viser la même cible.
+- Réglage mesuré entre bots : 43 à 46 % de tirs réussis.
 
 ## 6. Registre des événements Socket.io
 
