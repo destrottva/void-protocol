@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 
 import cors from 'cors';
@@ -6,9 +7,20 @@ import { Server } from 'socket.io';
 
 import { DEFAULT_PORT } from './config.js';
 import { RoomManager } from './RoomManager.js';
-import { parseInput, parseJoin, parseProfile, parseRejoin, parseSettings } from './validation.js';
+import {
+  parseAdminLogin,
+  parseBotRemoval,
+  parseDebug,
+  parseInput,
+  parseJoin,
+  parseProfile,
+  parseRejoin,
+  parseSettings,
+} from './validation.js';
 
 const port = process.env.PORT || DEFAULT_PORT;
+// Clé du mode admin. Sans elle, le mode admin est désactivé.
+const adminKey = process.env.ADMIN_KEY || null;
 
 const app = express();
 // Toutes les origines sont acceptées : l'application Electron compilée charge ses pages
@@ -48,9 +60,17 @@ function createLimiter(burst, perSecond) {
 
 const INVALID = { ok: false, error: 'Données invalides.' };
 
+// Comparaison en temps constant : les deux clés sont d'abord condensées à longueur fixe.
+function isAdminKey(candidate) {
+  if (!adminKey) return false;
+  const digest = (value) => createHash('sha256').update(value).digest();
+  return timingSafeEqual(digest(candidate), digest(adminKey));
+}
+
 io.on('connection', (socket) => {
   const allowRequest = createLimiter(20, 10);
   const allowInput = createLimiter(90, 90);
+  const allowLogin = createLimiter(5, 0.2);
 
   // Enregistre un message avec accusé de réception : (données, réponse).
   const onRequest = (event, handler) => {
@@ -89,6 +109,28 @@ io.on('connection', (socket) => {
   onRequest('room:settings', (payload) => {
     const settings = parseSettings(payload);
     return settings ? rooms.updateSettings(socket, settings) : INVALID;
+  });
+
+  onRequest('room:addBot', () => rooms.addBot(socket));
+
+  onRequest('room:removeBot', (payload) => {
+    const request = parseBotRemoval(payload);
+    return request ? rooms.removeBot(socket, request.playerId) : INVALID;
+  });
+
+  onRequest('admin:login', (payload) => {
+    const request = parseAdminLogin(payload);
+    if (!request) return INVALID;
+    if (!adminKey) return { ok: false, error: 'Le mode admin est désactivé sur ce serveur.' };
+    if (!allowLogin()) return { ok: false, error: 'Trop d’essais, patientez un instant.' };
+    if (!isAdminKey(request.key)) return { ok: false, error: 'Clé admin refusée.' };
+    rooms.setAdmin(socket);
+    return { ok: true, admin: true };
+  });
+
+  onRequest('game:debug', (payload) => {
+    const request = parseDebug(payload);
+    return request ? rooms.debug(socket, request.action) : INVALID;
   });
 
   onRequest('tournament:start', () => rooms.startTournament(socket));

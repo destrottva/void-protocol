@@ -579,7 +579,7 @@ tr.self {
 
 .spectator {
   position: absolute;
-  top: 9rem;
+  top: 16rem;
   left: 50%;
   display: flex;
   flex-direction: column;
@@ -870,4 +870,113 @@ tr.self {
 
 .toast.success {
   border-left-color: var(--cyan);
+}
+
+/* Objectif de vague (forme cible et décompte). */
+.objective {
+  position: absolute;
+  top: 8.6rem;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 1.4rem;
+  background: var(--panel);
+  border-bottom: 2px solid var(--shape, var(--cyan));
+  text-shadow: 0 0 6px #000;
+  transform: translateX(-50%);
+}
+
+.objective svg {
+  width: 4.6rem;
+  height: 4.6rem;
+  fill: var(--shape, transparent);
+  stroke: #fff;
+  stroke-width: 0.08;
+  filter: drop-shadow(0 0 8px var(--shape, transparent));
+}
+
+.objective div {
+  display: flex;
+  flex-direction: column;
+  min-width: 8rem;
+}
+
+.objective span {
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.objective strong {
+  font-size: 1.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.objective b {
+  min-width: 2ch;
+  font-size: 3.4rem;
+  line-height: 1;
+  text-align: center;
+}
+
+/* Mode admin et debug. */
+details.admin {
+  margin-top: 1rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+details.admin form {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+details.admin input {
+  flex: 1;
+  min-width: 0;
+}
+
+.debug {
+  position: absolute;
+  top: 5rem;
+  right: 1rem;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: 17rem;
+  padding: 0.8rem 1rem;
+  background: var(--panel);
+  border: 1px solid var(--cyan);
+  font-size: 0.85rem;
+  pointer-events: auto;
+}
+
+.debug label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.debug-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.debug small {
+  color: var(--muted);
+}
+
+#btn-add-bot {
+  align-self: flex-start;
+}
+
+.player-grid li .bot-remove {
+  margin-left: auto;
+  padding: 0.2em 0.6em;
 }

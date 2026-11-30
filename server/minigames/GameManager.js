@@ -22,14 +22,34 @@
 //   removePlayer() renvoie false : ce départ ne vaut pas élimination.
 //   isOver() : la manche décide elle-même de sa fin avant le temps limite.
 //   getReport() : bilan transmis à la série.
+//   getGameState() : état propre au mini-jeu, ajouté à game:state sous la clé `game`.
+//   botInput(playerId, dt) : décision d'un bot.
+//   debug(action) : actions réservées aux administrateurs.
 
-import { ROUNDS_PER_GAME, TICK_RATE, TIMINGS } from '../config.js';
+import { BOT_THINK_TICKS, DEV_GAME_IDS, ROUNDS_PER_GAME, TICK_RATE, TIMINGS } from '../config.js';
 import hangarEscape from './HangarEscape.js';
+import HolographicProtocols from './HolographicProtocols.js';
 import { rankPerformances, rankRound, rankStandings } from './scoring.js';
 import testArena from './TestArena.js';
 
-// L'ordre de cette liste est l'ordre de rotation ; elle est parcourue en boucle.
-export const MINI_GAMES = Object.freeze([testArena, hangarEscape]);
+// Rotation officielle : l'ordre de cette liste est l'ordre de rotation ; elle est parcourue
+// en boucle.
+export const MINI_GAMES = Object.freeze([HolographicProtocols, hangarEscape]);
+
+// Mini-jeux réservés aux administrateurs : jamais dans la rotation, choisis dans le lobby.
+const DEV_MINI_GAMES = Object.freeze([testArena]);
+
+// Liste de mini-jeux d'un salon : la rotation officielle, ou le mini-jeu de debug choisi.
+export function gamesForRoom(debugGame) {
+  const forced = DEV_MINI_GAMES.find((game) => game.id === debugGame);
+  return forced ? Object.freeze([forced]) : MINI_GAMES;
+}
+
+for (const id of DEV_GAME_IDS) {
+  if (!DEV_MINI_GAMES.some((game) => game.id === id)) {
+    throw new Error(`Mini-jeu de debug non enregistré : ${id}`);
+  }
+}
 
 const MAX_STEPS_PER_FRAME = 5;
 
@@ -71,7 +91,7 @@ export class Tournament {
   #results = [];
   #standings = [];
 
-  // getPlayers() renvoie [{ id, name, color, connected }] dans l'ordre d'arrivée.
+  // getPlayers() renvoie [{ id, name, color, connected, bot }] dans l'ordre d'arrivée.
   // broadcast(event, payload) diffuse à tout le salon.
   constructor({ gameCount, getPlayers, broadcast, onScoresChanged, games = MINI_GAMES }) {
     this.#gameCount = gameCount;
@@ -192,6 +212,14 @@ export class Tournament {
     return true;
   }
 
+  // Action de debug d'un administrateur sur la manche en cours. Renvoie false si refusée.
+  debug(action) {
+    if (this.#phase !== 'playing' || typeof this.#round?.debug !== 'function') return false;
+    if (!this.#round.debug(action)) return false;
+    this.#broadcast('game:state', this.#buildState());
+    return true;
+  }
+
   // Avancement affiché par le client : mini-jeu, manche et dernière étape du tournoi.
   #roundInfo() {
     const ownSeries = this.#hasOwnSeries;
@@ -246,9 +274,9 @@ export class Tournament {
     this.#timer = setTimeout(() => this.#startCountdown(), delayMs);
   }
 
-  // Seuls les joueurs connectés comptent.
+  // Seuls les joueurs humains connectés comptent : les bots sont toujours prêts.
   #readyStatus() {
-    const connected = this.#getPlayers().filter((player) => player.connected);
+    const connected = this.#getPlayers().filter((player) => player.connected && !player.bot);
     return {
       readyIds: connected.filter((player) => this.#ready.has(player.id)).map((player) => player.id),
       playerCount: connected.length,
@@ -278,6 +306,7 @@ export class Tournament {
             id: player.id,
             name: player.name,
             color: player.color,
+            bot: Boolean(player.bot),
             eliminatedTick: null,
             kills: 0,
           },
@@ -344,9 +373,21 @@ export class Tournament {
     }, stepMs / 2);
   }
 
+  // Les bots décident quelques fois par seconde, avec les mêmes intentions qu'un joueur.
+  #thinkBots() {
+    if (typeof this.#round.botInput !== 'function') return;
+    const dt = BOT_THINK_TICKS / TICK_RATE;
+    for (const participant of this.#participants.values()) {
+      if (!participant.bot || participant.eliminatedTick !== null) continue;
+      const input = this.#round.botInput(participant.id, dt);
+      if (input) this.#round.setInput(participant.id, input, this.#phase === 'playing');
+    }
+  }
+
   #simulateStep(dt) {
     this.#tick += 1;
     const live = this.#phase === 'playing';
+    if (this.#tick % BOT_THINK_TICKS === 0) this.#thinkBots();
     const { events, eliminations } = this.#round.step(dt, { live, timeMs: this.#timeMs() });
     for (const event of events) this.#broadcast('game:event', event);
     for (const { playerId, by } of eliminations) this.#eliminate(playerId, by, this.#tick);
@@ -396,12 +437,14 @@ export class Tournament {
 
   #buildState() {
     const timeMs = this.#timeMs();
-    return {
+    const state = {
       tick: this.#tick,
       timeMs,
       timeLeftMs: Math.max(0, this.#game.durationMs - Math.max(0, timeMs)),
       players: this.#round.getState(),
     };
+    if (typeof this.#round.getGameState === 'function') state.game = this.#round.getGameState();
+    return state;
   }
 
   #endRound() {

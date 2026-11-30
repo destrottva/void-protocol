@@ -3,8 +3,11 @@
 //
 // Contrat d'un module de mini-jeu :
 //   { id, controlsHint, createScene(setup), createView? }
-// createScene renvoie { group, update(delta, time), isOverGround(x, z) }, et au besoin
-// viewpoints (cadrages de la caméra) et setPrep(prep).
+// createScene renvoie { group, update(delta, time, game), isOverGround(x, z) }. `game` est
+// l'état propre au mini-jeu (game:state.game), ou null. Facultatifs : viewpoints (cadrages
+// de la caméra), setPrep(prep), hud(game) (objectif du HUD) et setDebug(enabled).
+// Facultatifs sur le module : pushStyle ('electric') et hitbox
+// { radius, height, crouchedHeight? }, cylindre affiché en mode debug.
 //
 // createView est réservé aux mini-jeux en vue subjective. Il reçoit
 // { setup, selfId, effects, readLook } et renvoie :
@@ -18,9 +21,17 @@ import { disposeObject } from '../engine/dispose.js';
 import { createEffects } from '../engine/effects.js';
 import * as THREE from '../engine/three.js';
 import hangarEscape from './HangarEscape.js';
+import holographicProtocols from './HolographicProtocols.js';
 import testArena from './TestArena.js';
 
-const MINI_GAMES = new Map([testArena, hangarEscape].map((game) => [game.id, game]));
+// Tous les mini-jeux que le client sait afficher, y compris ceux réservés à l'admin :
+// le serveur décide de ce qui est joué.
+const MINI_GAMES = new Map(
+  [holographicProtocols, hangarEscape, testArena].map((game) => [game.id, game]),
+);
+const HITBOX_COLOR = '#39ff14';
+// Cylindre de collision d'un avatar quand le mini-jeu n'en précise pas.
+const DEFAULT_HITBOX = Object.freeze({ radius: 0.55, height: 1.8 });
 
 // Vitesses de lissage (par seconde) de l'orientation et de l'allure de marche.
 const TURN_RATE = 14;
@@ -65,6 +76,7 @@ export function createGameManager(stage, { readLook }) {
   let selfId = null;
   let viewTime = null;
   let time = 0;
+  let debug = false;
 
   stage.setTargetLocator((playerId) => fighters.get(playerId)?.avatar.root.position ?? null);
 
@@ -108,7 +120,11 @@ export function createGameManager(stage, { readLook }) {
 
     avatar.setTransform(x, y, z, fighter.facing);
     const overGround = y > -0.1 && scene.isOverGround(x, z);
-    avatar.animate(delta, fighter.speed, to.grounded, overGround, time, nearest.crouched);
+    avatar.animate(delta, fighter.speed, to.grounded, overGround, time, {
+      crouched: nearest.crouched === true,
+      stunned: (to.stun ?? 0) > 0,
+    });
+    if (fighter.hitbox) shapeHitbox(fighter.hitbox, nearest.crouched === true);
     shown.set(playerId, {
       ...nearest,
       x,
@@ -117,6 +133,28 @@ export function createGameManager(stage, { readLook }) {
       ry: heading,
       pitch: THREE.MathUtils.lerp(from.pitch ?? 0, to.pitch ?? 0, bounded),
     });
+  }
+
+  // Cylindre de collision, abaissé avec le joueur accroupi.
+  function shapeHitbox(hitbox, crouched) {
+    const { height, crouchedHeight = height } = module.hitbox ?? DEFAULT_HITBOX;
+    const current = crouched ? crouchedHeight : height;
+    hitbox.scale.y = current / height;
+    hitbox.position.y = current / 2;
+  }
+
+  // Cylindre de collision d'un avatar, visible en mode debug.
+  function setHitbox(fighter, visible) {
+    if (visible && !fighter.hitbox) {
+      const { radius, height } = module.hitbox ?? DEFAULT_HITBOX;
+      fighter.hitbox = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius, radius, height, 20, 1, true),
+        new THREE.MeshBasicMaterial({ color: HITBOX_COLOR, wireframe: true, toneMapped: false }),
+      );
+      fighter.hitbox.position.y = height / 2;
+      fighter.avatar.root.add(fighter.hitbox);
+    }
+    if (fighter.hitbox) fighter.hitbox.visible = visible;
   }
 
   return {
@@ -132,6 +170,18 @@ export function createGameManager(stage, { readLook }) {
 
     get controlsHint() {
       return view?.controlsHint ?? module?.controlsHint ?? '';
+    },
+
+    // Infos d'objectif du HUD (forme cible, décompte), ou null.
+    hudInfo(state) {
+      return scene?.hud?.(state?.game ?? null) ?? null;
+    },
+
+    // Mode debug : indices et zones d'appui de la scène, cylindres de collision.
+    setDebug(enabled) {
+      debug = enabled;
+      scene?.setDebug?.(enabled);
+      for (const fighter of fighters.values()) setHitbox(fighter, enabled);
     },
 
     load({ gameId, setup, players, selfId: playerId }) {
@@ -158,6 +208,7 @@ export function createGameManager(stage, { readLook }) {
           heading: 0,
           facing: null,
           speed: 0,
+          hitbox: null,
         });
       }
 
@@ -166,6 +217,7 @@ export function createGameManager(stage, { readLook }) {
         stage.world.add(view.group);
         stage.setViewDriver(view.driveCamera);
       }
+      this.setDebug(debug);
     },
 
     setPrep(prep) {
@@ -192,6 +244,9 @@ export function createGameManager(stage, { readLook }) {
       const { position } = fighter.avatar.root;
       if (event.type === 'push') {
         effects.pushWave(position, fighter.heading, fighter.color);
+        if (module.pushStyle === 'electric') effects.lightning(position, fighter.heading, '#9ff6ff');
+      } else if (event.type === 'stun') {
+        effects.sparks(position, '#fff6a0');
       } else if (event.type === 'eliminated') {
         effects.burst(position.clone().add(new THREE.Vector3(0, 1, 0)), fighter.color);
         fighter.avatar.root.visible = false;
@@ -213,8 +268,8 @@ export function createGameManager(stage, { readLook }) {
       time += delta;
       effects.update(delta);
       if (!scene) return;
-      scene.update(delta, time);
       const frame = snapshots.sample(frameTime);
+      scene.update(delta, time, frame?.to.game ?? null);
       if (!frame) return;
 
       const { from, to, alpha } = frame;

@@ -420,6 +420,7 @@ function createScene({ map }) {
 export default Object.freeze({
   id: 'hangar-escape',
   controlsHint: 'ZQSD / flèches : bouger · Espace : sauter · Échap : libérer la souris',
+  hitbox: Object.freeze({ radius: 0.5, height: 1.9, crouchedHeight: 1.1 }),
   createScene,
   createView: createHangarView,
 });

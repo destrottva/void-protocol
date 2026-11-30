@@ -15,7 +15,7 @@ const BINDINGS = {
   KeyE: 'action',
 };
 
-const UI_SELECTOR = 'button, input, select, label, .panel';
+const UI_SELECTOR = 'button, input, select, label, .panel, .debug';
 
 const LEFT_BUTTON = 0;
 const RIGHT_BUTTON = 2;

@@ -23,9 +23,10 @@ server/                      Serveur de jeu
   minigames/                 Un module par mini-jeu + gestionnaire central
     GameManager.js           Gestionnaire central et déroulement du tournoi
     scoring.js               Classements et points
-    TestArena.js             Mini-jeu temporaire « Arène de test »
+    HolographicProtocols.js  Mini-jeu « Protocoles Holographiques »
     HangarEscape.js          Mini-jeu « Traversée sous Haute Surveillance » et ses rotations
     HangarMap.js             Carte du hangar : obstacles, poste de tir, sas
+    TestArena.js             Mini-jeu « Arène de test » (réservé à l'admin)
     shared/
       avatarPhysics.js       Physique des avatars sur plateforme (vue plongeante)
       boxPhysics.js          Physique parmi des obstacles, accroupissement, lancer de rayon
@@ -45,6 +46,7 @@ client-app/                  Application de bureau
     input.js                 Clavier et souris, capture de la souris en vue subjective
   engine/
     three.js                 Point d'import unique de Three.js
+    shapes.js                Les 4 formes holographiques (scène 3D et HUD)
     stage.js                 Rendu, lumières, ombres, caméras
     background.js            Décor spatial
     avatar.js                Avatars et pseudos flottants
@@ -55,9 +57,10 @@ client-app/                  Application de bureau
     colors.js                Les 8 couleurs néon
   minigames/                 Un module par mini-jeu + gestionnaire central
     GameManager.js           Gestionnaire central et affichage interpolé des avatars
-    TestArena.js             Scène de l'arène de test
+    HolographicProtocols.js  Scène de « Protocoles Holographiques »
     HangarEscape.js          Décor du hangar
     HangarView.js            Vue subjective du hangar : caméra, lasers, tirs, HUD
+    TestArena.js             Scène de l'arène de test (réservé à l'admin)
 ```
 
 Les dossiers `node_modules/` et `client-app/dist/` (installateur généré) ne sont pas
@@ -74,6 +77,9 @@ versionnés. À la racine, le fichier `render.yaml` décrit l'hébergement du se
 - La simulation avance à pas fixe, 30 fois par seconde.
 - Routes HTTP : `GET /` (nom, état et nombre de salons en JSON) et `GET /health`
   (`200`, texte `OK`, pour l'hébergeur et pour vérifier que le serveur est réveillé).
+- Variable d'environnement `ADMIN_KEY` (secret, à saisir dans le tableau de bord Render ;
+  déclarée dans `render.yaml` avec `sync: false`) : clé du mode admin. Sans elle, le mode
+  admin est désactivé. Elle n'est jamais écrite dans le dépôt.
 - CORS accepte toutes les origines (`origin: '*'`), pour Express comme pour Socket.io :
   l'application Electron compilée charge ses pages depuis un fichier local.
 
@@ -151,7 +157,30 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 - Pseudo de 16 caractères au plus. Une couleur déjà prise est remplacée par la première
   couleur libre.
 - On ne rejoint pas un salon dont le tournoi est en cours.
-- Un salon vide est détruit.
+- Un salon sans joueur humain est détruit, même s'il reste des bots.
+
+### Bots
+
+- L'hôte ajoute ou retire des bots **dans le lobby** (boutons « Ajouter un bot » et
+  « Retirer »). Un bot occupe une place (capacité de 3 à 8 joueurs), s'appelle `BOT-n` et
+  prend la première couleur libre.
+- Un bot est toujours connecté, n'est jamais hôte, reçoit des points et figure dans les
+  scores et le podium. Il reste dans le salon après « Rejouer ».
+- Les bots ne comptent pas dans le compteur « Prêt » (seuls les humains connectés comptent).
+- Un bot n'envoie que des intentions de déplacement, comme un humain : le serveur les
+  décide (méthode optionnelle `botInput` de la manche, 6 décisions par seconde). Un mini-jeu
+  sans `botInput` a des bots immobiles.
+
+### Mode admin
+
+- Le client envoie la clé saisie à l'écran d'accueil (« Mode admin ») avec `admin:login` ;
+  le serveur la compare à `ADMIN_KEY` en temps constant (5 essais, puis 1 toutes les 5 s).
+  Le client la mémorise sur l'ordinateur et la renvoie après une reconnexion.
+- Le droit admin est tenu par le serveur, par connexion. Il donne accès à :
+  - le sélecteur « Mini-jeu forcé (admin) » du lobby (réglage `debugGame`, l'hôte admin
+    uniquement) : le tournoi joue alors ce seul mini-jeu de debug au lieu de la rotation
+    officielle ;
+  - le panneau de debug de la manche (touche Échap), voir « Debug de la map ».
 
 ### Hôte et déconnexions
 
@@ -169,13 +198,14 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 - L'hôte choisit **1 à 10 mini-jeux** (10 par défaut). Un mini-jeu se joue en
   **2 manches**, sauf s'il fixe lui-même sa suite de manches (voir « Mini-jeux à
   rotations »).
-- Rotation : ordre d'enregistrement dans `server/minigames/GameManager.js`, parcouru en
-  boucle.
+- Rotation : ordre d'enregistrement dans `server/minigames/GameManager.js` (liste officielle
+  `MINI_GAMES` : « Protocoles Holographiques » puis « Traversée sous Haute Surveillance »),
+  parcouru en boucle. Un mini-jeu de debug choisi par l'admin remplace la rotation.
 - Déroulement de chaque manche : écran des règles (10 s au plus) → compte à rebours
   `3, 2, 1, GO` → manche → tableau des scores (5 s). Après la dernière manche : podium final.
 - **Bouton « Prêt »** (écran des règles) : chaque joueur se déclare prêt et tous voient le
   compteur (`2 / 4 joueurs prêts`).
-  - Seuls les joueurs connectés comptent. Dès qu'ils sont tous prêts (même seul), l'attente
+  - Seuls les joueurs humains connectés comptent (jamais les bots). Dès qu'ils sont tous prêts (même seul), l'attente
     restante passe à **2 s**.
   - La confirmation ne s'annule pas. Elle est remise à zéro à chaque écran des règles et
     conservée si le joueur se reconnecte pendant ce même écran.
@@ -271,8 +301,9 @@ puis documenté ici.
 
 | Identifiant | Nom | Module serveur | Module client | Condition de victoire |
 |-------------|-----|----------------|---------------|-----------------------|
-| `test-arena` | Arène de test (temporaire) | `server/minigames/TestArena.js` | `client-app/minigames/TestArena.js` | Rester le dernier sur la plateforme |
+| `holographic-protocols` | Protocoles Holographiques | `server/minigames/HolographicProtocols.js` | `client-app/minigames/HolographicProtocols.js` | Rester le dernier en vie |
 | `hangar-escape` | Traversée sous Haute Surveillance | `server/minigames/HangarEscape.js` (+ `HangarMap.js`) | `client-app/minigames/HangarEscape.js` (+ `HangarView.js`) | Meilleure performance cumulée sur toutes les rotations |
+| `test-arena` | Arène de test (réservé à l'admin, hors rotation) | `server/minigames/TestArena.js` | `client-app/minigames/TestArena.js` | Rester le dernier sur la plateforme |
 
 ### Contrat d'un mini-jeu
 
@@ -280,7 +311,9 @@ puis documenté ici.
 `create` renvoie une manche exposant `getSetup()`, `setInput(playerId, input, live)`,
 `removePlayer(playerId)`, `step(dt, { live, timeMs })` →
 `{ events, eliminations: [{ playerId, by }] }` et `getState()`.
-Enregistrement : liste `MINI_GAMES` de `server/minigames/GameManager.js`.
+Enregistrement : liste `MINI_GAMES` (rotation officielle) ou `DEV_MINI_GAMES` (réservé à
+l'admin, identifiant à déclarer dans `DEV_GAME_IDS` de `server/config.js`) de
+`server/minigames/GameManager.js`.
 
 Compléments facultatifs du module :
 
@@ -294,12 +327,20 @@ Compléments facultatifs du module :
 
 Compléments facultatifs de la manche : `removePlayer` renvoie `false` quand le départ ne
 vaut pas élimination ; `isOver()` remplace la condition de fin par défaut ; `getReport()`
-fournit le bilan transmis à `recordRound`.
+fournit le bilan transmis à `recordRound` ; `getGameState()` donne l'état propre au
+mini-jeu, envoyé dans `game:state.game` ; `botInput(playerId, dt)` →
+`{ x, z, jump, action }` pilote les bots ; `debug(action)` exécute une action admin
+(`false` si refusée). Les joueurs de `getState()` peuvent porter des champs en plus.
 
 **Client** : `{ id, controlsHint, createScene(setup), createView? }`. `createScene` renvoie
-`{ group, update(delta, time), isOverGround(x, z) }`, et au besoin `viewpoints` (cadrages
-de la caméra) et `setPrep(prep)`.
-Enregistrement : table `MINI_GAMES` de `client-app/minigames/GameManager.js`.
+`{ group, update(delta, time, game), isOverGround(x, z) }`, où `game` est l'état propre au
+mini-jeu de l'image affichée (même retard que les avatars), ou `null`. Au besoin :
+`viewpoints` (cadrages de la caméra), `setPrep(prep)`, `hud(game)` →
+`{ shape, color, label, text, seconds }` ou `null` (objectif du HUD) et `setDebug(enabled)`.
+Facultatifs sur le module : `pushStyle: 'electric'` (éclairs à la poussée) et
+`hitbox: { radius, height, crouchedHeight? }` (cylindre affiché en mode debug).
+Enregistrement : table `MINI_GAMES` de `client-app/minigames/GameManager.js` (tous les
+mini-jeux affichables, y compris ceux de debug).
 
 `createView({ setup, selfId, effects, readLook })` est réservé aux mini-jeux en vue
 subjective. Il renvoie `{ group, role, controls, blindDuringPrep, controlsHint,
@@ -308,7 +349,51 @@ handleEvent(event, fighter), isFollowable(player), describeHud(state, prep) }`. 
 vaut `{ mouseAction, keyAction, canZoom, zoomSensitivity }` : ce qui déclenche `action`
 (clic gauche, touche `E`), le droit de zoomer et la sensibilité en zoom.
 
-### Arène de test
+### Protocoles Holographiques
+
+- Grille de 9×9 dalles (pas 2,4 ; dalle de 2,2 ; zone d'appui de 1,32 autour du centre).
+  Un joueur par dalle au départ, en anneau, tourné vers le centre. Manche de **120 s**.
+- Formes : cercle, triangle, carré, étoile (cyan, orange, vert néon, magenta ; les mêmes
+  couleurs existent pour les joueurs, la forme lève l'ambiguïté).
+- Cycle d'une vague : première vague **3 s** après « GO », puis en boucle :
+  1. `announce` (3 s) : chaque dalle active reçoit une forme au hasard ; la forme cible est
+     tirée. Elle porte au moins 25 % des dalles (au moins une) et au plus assez pour qu'il
+     reste des dalles tombées à faire disparaître. Hologramme géant au centre, décompte 3-2-1.
+  2. `fall` (2 s) : à t = 0, les dalles sans la forme cible tombent. Tout joueur au-dessus
+     d'une dalle tombée est condamné, même en plein saut ; les condamnés d'une même vague
+     sont éliminés **au même tick, 0,8 s après la chute** (ex æquo possible).
+  3. `rise` (0,6 s) : les dalles remontent. `max(1, 25 %)` des dalles actives disparaissent
+     définitivement, **tirées parmi les dalles tombées** (aucune élimination par la
+     désintégration), en gardant **au moins 1 dalle**. Une nouvelle vague démarre aussitôt.
+- Une dalle tombée n'est plus un appui ; marcher dans le vide ou être projeté hors d'une dalle
+  élimine sous la hauteur -8 (au tick de la chute).
+- Poussée (`E` ou clic gauche) : onde de choc électrique, portée 2,6, cône de 70° de part et
+  d'autre du regard, recharge **2,5 s**. Un joueur touché est projeté d'environ 3,5 unités,
+  couché et **étourdi 1 s** : ses entrées sont ignorées (les touches maintenues reprennent
+  ensuite), il reste un cylindre solide. Un joueur étourdi ne peut pas être étourdi à
+  nouveau. L'élimination est créditée au dernier pousseur pendant 4 s ; le crédit s'efface
+  aussi après 1 s de rétablissement au sol.
+- Fin de manche : un seul survivant (ou aucun si les derniers tombent ensemble : ils sont
+  ex æquo, départagés par les éliminations), ou fin des 120 s : les survivants sont
+  départagés par le **nombre d'éliminations causées**, puis ex æquo. Seul, la manche s'arrête
+  à l'élimination du joueur.
+- Pas de bouton « Simuler fin de manche ».
+- Bots : après 0,3 à 0,9 s, rejoignent la dalle-cible libre la plus proche (10 % d'erreur),
+  contournent les trous, poussent un adversaire à portée toutes les 1,2 à 3 s.
+
+### Debug de la map (admin)
+
+Touche Échap pendant une manche, pour un admin uniquement :
+- affichage local (le client ne décide de rien) : indices des dalles (0 à 80) et leur forme,
+  zones d'appui, cylindres de collision des avatars ;
+- actions serveur (`game:debug`, refusées hors admin et hors manche en cours) : `pause` /
+  `resume` (fige ou relance le cycle des vagues), `nextWave`, `dropNow` (pendant
+  l'annonce), `resetArena` (remet les 81 dalles). `TestArena` n'en gère aucune.
+
+### Arène de test (réservé à l'admin)
+
+Plus dans la rotation officielle : elle se joue seulement quand l'admin la choisit dans le
+lobby. Ses bots restent immobiles.
 
 - Plateforme carrée de 20 unités de côté ; manche de 90 s ; élimination en tombant sous la
   hauteur -8.
@@ -418,7 +503,11 @@ Pour `room:create`, `room:join` et `room:rejoin`, la réussite renvoie
 | `room:join` | C → S | `{ code, name, color }` | Rejoindre un salon |
 | `room:rejoin` | C → S | `{ code, playerId, token }` | Reprendre sa place |
 | `room:leave` | C → S | aucune | Quitter le salon |
-| `room:settings` | C → S | `{ maxPlayers?, gameCount? }` | Réglages (hôte, lobby) |
+| `room:settings` | C → S | `{ maxPlayers?, gameCount?, debugGame? }` | Réglages (hôte, lobby). `debugGame` : `null` ou `'test-arena'`, admin uniquement |
+| `room:addBot` | C → S | aucune | Ajouter un bot (hôte, lobby, salon non complet) |
+| `room:removeBot` | C → S | `{ playerId }` | Retirer un bot (hôte, lobby) |
+| `admin:login` | C → S | `{ key }` | Activer le mode admin pour cette connexion. Réponse `{ ok: true, admin: true }` |
+| `game:debug` | C → S | `{ action }` | Action de debug de la manche (admin) : `pause`, `resume`, `nextWave`, `dropNow`, `resetArena` |
 | `tournament:start` | C → S | aucune | Lancer le tournoi (hôte) |
 | `tournament:ready` | C → S | aucune | Se déclarer prêt (écran des règles uniquement) |
 | `tournament:replay` | C → S | aucune | Revenir au lobby depuis le podium (hôte) |
@@ -437,19 +526,19 @@ Champs de `game:input` :
   seul mouvement du regard est envoyé au plus 30 fois par seconde.
 
 Limite de débit par connexion : 20 requêtes en rafale puis 10 par seconde ; 90 `game:input`
-par seconde.
+par seconde ; `admin:login` : 5 essais en rafale puis 1 toutes les 5 s.
 
 ### Serveur → client
 
 | Événement | Sens | Données | Rôle |
 |-----------|------|---------|------|
-| `room:state` | S → C | `{ code, hostId, inTournament, maxPlayers, gameCount, players: [{ id, name, color, connected, score, eliminations }] }` | État du salon, à chaque changement |
+| `room:state` | S → C | `{ code, hostId, inTournament, maxPlayers, gameCount, debugGame, players: [{ id, name, color, connected, bot, score, eliminations }] }` | État du salon, à chaque changement (`debugGame` : `null` ou id du mini-jeu forcé ; un bot est toujours `connected`) |
 | `session:replaced` | S → C | `{}` | La place a été reprise par une autre connexion |
 | `tournament:phase` | S → C | voir ci-dessous | Changement de phase |
 | `tournament:readyState` | S → C | `{ readyIds, playerCount, remainingMs }` : joueurs connectés prêts, nombre de joueurs connectés, attente restante | Pendant les règles, à chaque confirmation, départ, déconnexion ou reconnexion |
 | `tournament:countdown` | S → C | `{ value }` : 3, 2, 1, puis 0 pour GO | Compte à rebours |
-| `game:state` | S → C | `{ tick, timeMs, timeLeftMs, players: [{ id, x, y, z, ry, alive, grounded, cooldown }] }` (champs en plus selon le mini-jeu) | État de la manche, jusqu'à 30 fois par seconde, préparation comprise |
-| `game:event` | S → C | `{ type, playerId, ... }`, voir ci-dessous | Événement ponctuel (effets, sons) |
+| `game:state` | S → C | `{ tick, timeMs, timeLeftMs, players: [{ id, x, y, z, ry, alive, grounded, cooldown }], game? }` (champs en plus selon le mini-jeu) | État de la manche, jusqu'à 30 fois par seconde, préparation comprise |
+| `game:event` | S → C | `{ type, ... }`, voir ci-dessous | Événement ponctuel (effets, sons) |
 
 `x`, `y`, `z` désignent les pieds de l'avatar et `ry` son orientation (0 vers les `z`
 positifs). `cooldown` vaut de 0 (poussée ou tir prêt) à 1. `timeMs` est négatif pendant une
@@ -457,15 +546,30 @@ préparation.
 
 Champs de joueur ajoutés par `hangar-escape` : `pitch`, `crouched`, `escaped`, `zoom`,
 `beam` (longueur du laser, 0 sans laser). `alive` vaut `false` dès que le joueur n'est plus
-en jeu (éliminé, sauvé ou parti).
+en jeu (éliminé, sauvé ou parti). Champ ajouté par `holographic-protocols` : `stun` (0 à 1,
+fraction d'étourdissement restante).
 
 | `type` | Données en plus | Mini-jeu |
 |--------|-----------------|----------|
-| `jump` | aucune | tous |
-| `eliminated` | `by` (peut valoir `null`) | tous |
-| `push` | `hits` : identifiants touchés | `test-arena` |
-| `shot` | `from: { x, y, z }`, `to: { x, y, z }`, `hit` (identifiant ou `null`) | `hangar-escape` |
-| `escaped` | aucune | `hangar-escape` |
+| `jump` | `playerId` | tous |
+| `eliminated` | `playerId`, `by` (peut valoir `null`) | tous |
+| `push` | `playerId`, `hits` : identifiants touchés | `holographic-protocols`, `test-arena` |
+| `shot` | `playerId`, `from: { x, y, z }`, `to: { x, y, z }`, `hit` (identifiant ou `null`) | `hangar-escape` |
+| `escaped` | `playerId` | `hangar-escape` |
+| `stun` | `playerId` (joueur étourdi), `by` (auteur) | `holographic-protocols` |
+| `waveTick` | `value` : 3, 2, 1 | `holographic-protocols` |
+| `tilesFall` | `tiles` : indices de dalles (0 à 80) | `holographic-protocols` |
+| `tilesRise` | aucune | `holographic-protocols` |
+| `tilesVanish` | `tiles` | `holographic-protocols` |
+
+`game` (propre au mini-jeu) pour `holographic-protocols` :
+`{ wave, stage, stageMs, target, paused, tiles }` où `stage` vaut `idle` (avant la première
+vague), `announce`, `fall` ou `rise`, `stageMs` le temps restant de l'étape, `target`
+l'indice de la forme cible (-1 avant la première vague), et `tiles` une chaîne de
+81 caractères, un par dalle : `0` à `3` (indice de la forme dans `setup.shapes`), `.` (pas
+encore de forme), `v` (dalle tombée qui se désintègre) ou `-` (dalle disparue). Son
+`setup` : `{ grid, pitch, tileHalf, supportHalf, shapes, announceMs, fallMs, riseMs,
+firstWaveMs }`.
 
 Données de `tournament:phase` :
 

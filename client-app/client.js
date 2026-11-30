@@ -16,6 +16,7 @@ import { createUI } from './ui/ui.js';
 
 const PROFILE_KEY = 'voidprotocol.profile';
 const SESSION_KEY = 'voidprotocol.session';
+const ADMIN_KEY = 'voidprotocol.adminKey';
 
 let profile = loadValue(PROFILE_KEY);
 let session = loadValue(SESSION_KEY);
@@ -23,6 +24,8 @@ let room = null;
 let phase = null;
 let gameState = null;
 let followedId = null;
+let adminKey = typeof loadValue(ADMIN_KEY) === 'string' ? loadValue(ADMIN_KEY) : null;
+let isAdmin = false;
 
 const audio = createAudio();
 const stage = createStage(document.getElementById('viewport'));
@@ -51,6 +54,11 @@ const ui = createUI({
     if (!(await ask('tournament:ready'))) ui.setReadyPending(false);
   },
   onSimulateEnd: () => ask('game:simulateEnd'),
+  onAddBot: () => ask('room:addBot'),
+  onRemoveBot: (playerId) => ask('room:removeBot', { playerId }),
+  onAdminLogin: (key) => loginAdmin(key, { manual: true }),
+  onDebugAction: (action) => ask('game:debug', { action }),
+  onDebugOverlay: (enabled) => gameManager.setDebug(enabled && isAdmin),
   onToggleMute: () => ui.setMuted(audio.toggleMuted()),
   onFullscreen: () => window.desktop?.toggleFullscreen(),
   onQuitApp: () => window.desktop?.quit(),
@@ -68,6 +76,33 @@ const input = createInput({
     if (zoomed) audio.play('zoom');
     refreshHud();
   },
+});
+
+// Mode admin : la clé est vérifiée par le serveur, qui seul accorde les droits. Elle est
+// conservée sur cet ordinateur pour être renvoyée après une reconnexion.
+async function loginAdmin(key, { manual = false } = {}) {
+  const reply = await network.request('admin:login', { key });
+  if (reply.ok) {
+    adminKey = key;
+    isAdmin = true;
+    saveValue(ADMIN_KEY, key);
+    ui.setAdmin(true, 'Mode admin activé.');
+  } else if (!reply.timedOut) {
+    isAdmin = false;
+    adminKey = null;
+    removeValue(ADMIN_KEY);
+    ui.setAdmin(false, '');
+    ui.toast(reply.error);
+  } else if (manual) {
+    ui.toast(reply.error);
+  }
+}
+
+// Échap : panneau de debug de la manche, réservé aux administrateurs.
+window.addEventListener('keydown', (event) => {
+  if (event.code !== 'Escape' || event.repeat || !isAdmin || !isRoundPhase()) return;
+  event.preventDefault();
+  ui.showDebugPanel(!ui.isDebugPanelOpen());
 });
 
 function isRoundPhase() {
@@ -108,6 +143,7 @@ function exitRoom({ forget = true } = {}) {
   gameState = null;
   input.setEnabled(false);
   input.setFirstPerson(null);
+  ui.showDebugPanel(false);
   gameManager.unload();
   stage.setCameraMode('menu');
   if (wasInRoom) ui.showMenu(profile);
@@ -225,6 +261,7 @@ function orientView() {
 
 // keepPointer : la souris reste capturée jusqu'à la rotation suivante.
 function leaveRound({ keepPointer = false } = {}) {
+  ui.showDebugPanel(false);
   input.setEnabled(false);
   if (!keepPointer) input.setFirstPerson(null);
   gameState = null;
@@ -257,9 +294,14 @@ function refreshHud() {
     stage.setCameraMode(immersed ? 'firstPerson' : 'game');
   }
 
+  ui.updateDebugPanel({
+    hasGame: Boolean(gameState.game),
+    paused: gameState.game?.paused === true,
+  });
   const hud = gameManager.describeHud(gameState, prep);
   ui.updateHud({
     ...hud,
+    objective: gameManager.hudInfo(gameState),
     timeLeftMs: gameState.timeLeftMs,
     spectating,
     followedName: room.players.find((player) => player.id === followedId)?.name ?? null,
@@ -283,6 +325,7 @@ function cycleSpectatorView() {
 
 network.onConnect(() => {
   ui.setConnected(true);
+  if (adminKey) loginAdmin(adminKey);
   if (session) resumeSession();
 });
 
@@ -332,6 +375,11 @@ network.on('game:event', (event) => {
   else if (event.type === 'eliminated') audio.play('eliminated', isSelf ? 1 : 0.6);
   else if (event.type === 'shot') audio.play('plasma', isSelf ? 1 : 0.7);
   else if (event.type === 'escaped') audio.play('saved', isSelf ? 1 : 0.5);
+  else if (event.type === 'stun') audio.play('stun', isSelf ? 1 : 0.6);
+  else if (event.type === 'waveTick') audio.play(event.value === 3 ? 'waveStart' : 'waveTick');
+  else if (event.type === 'tilesFall') audio.play('tilesFall');
+  else if (event.type === 'tilesRise') audio.play('tilesRise');
+  else if (event.type === 'tilesVanish') audio.play('tilesVanish');
 });
 
 // Une autre fenêtre a repris la place : la session enregistrée lui appartient.

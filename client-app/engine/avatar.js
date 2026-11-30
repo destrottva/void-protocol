@@ -131,6 +131,8 @@ export function createAvatar({ color, name, isSelf }) {
   }
 
   let walkPhase = 0;
+  // Degré de couchage (0 debout, 1 allongé), lissé pour que la chute et le relevé se voient.
+  let lying = 0;
 
   return {
     root,
@@ -150,8 +152,10 @@ export function createAvatar({ color, name, isSelf }) {
       if (!visible) ring.visible = false;
     },
     // overGround : l'anneau reste au sol sous un avatar en saut, et disparaît dans le vide.
-    animate(delta, speed, grounded, overGround, time, crouched = false) {
+    // crouched : accroupi ; stunned : étourdi, allongé sur le dos.
+    animate(delta, speed, grounded, overGround, time, { crouched = false, stunned = false } = {}) {
       crouch += (Number(crouched) - crouch) * (1 - Math.exp(-delta * CROUCH_RATE));
+      lying += ((stunned ? 1 : 0) - lying) * (1 - Math.exp(-16 * delta));
       walkPhase += delta * (4 + speed * 1.5);
       const stride = grounded ? Math.min(speed / 8, 1) : 0;
       const swing = Math.sin(walkPhase) * stride * 0.85;
@@ -165,6 +169,21 @@ export function createAvatar({ color, name, isSelf }) {
       const squash = 1 - CROUCH_SQUASH * crouch;
       model.scale.set(1 + 0.06 * crouch, squash, 1 + 0.06 * crouch);
       label.position.y = MODEL_HEIGHT * squash + 0.19 + 0.37 * labelScale;
+      if (lying > 0.01) {
+        // Allongé sur le dos, la tête vers l'arrière ; membres écartés.
+        model.rotation.x = -Math.PI / 2 * lying;
+        model.position.y += 0.44 * lying;
+        for (const [index, pivot] of arms.entries()) {
+          pivot.rotation.x = THREE.MathUtils.lerp(pivot.rotation.x, -2.6, lying);
+          pivot.rotation.z = (index === 0 ? 0.5 : -0.5) * lying;
+        }
+        for (const [index, pivot] of legs.entries()) {
+          pivot.rotation.x = THREE.MathUtils.lerp(pivot.rotation.x, 0, lying);
+          pivot.rotation.z = (index === 0 ? 0.25 : -0.25) * lying;
+        }
+      } else {
+        for (const pivot of [...arms, ...legs]) pivot.rotation.z = 0;
+      }
       ring.visible = ringEnabled && overGround;
       ring.position.y = 0.04 - root.position.y;
       if (marker) marker.position.y = 3.2 + Math.sin(time * 4) * 0.1;

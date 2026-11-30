@@ -41,3 +41,15 @@ export const TIMINGS = Object.freeze({
 });
 
 export const TICK_RATE = 30;
+
+// Mini-jeux réservés aux administrateurs, choisis dans le lobby ("room:settings").
+export const DEV_GAME_IDS = Object.freeze(['test-arena']);
+
+// Actions de debug acceptées ("game:debug") ; chaque manche n'en gère qu'une partie.
+export const DEBUG_ACTIONS = Object.freeze(['pause', 'resume', 'nextWave', 'dropNow', 'resetArena']);
+
+export const ADMIN_KEY_MAX_LENGTH = 128;
+
+// Bots : nombre de pas de simulation entre deux décisions (30 / 5 = 6 décisions par seconde).
+export const BOT_THINK_TICKS = 5;
+export const BOT_NAME_PREFIX = 'BOT-';

@@ -13,3 +13,6 @@ services:
       # Version de Node.js figée : sans elle, « >=20 » prendrait toujours la plus récente.
       - key: NODE_VERSION
         value: "24.22.1"
+      # Clé du mode admin : à saisir dans le tableau de bord Render, jamais dans le dépôt.
+      - key: ADMIN_KEY
+        sync: false
