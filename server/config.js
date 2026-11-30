@@ -52,8 +52,6 @@ export const DEBUG_ACTIONS = Object.freeze(['pause', 'resume', 'nextWave', 'drop
 
 export const ADMIN_KEY_MAX_LENGTH = 128;
 
-// Bots : nombre de pas de simulation entre deux décisions (30 / 5 = 6 décisions par seconde).
-export const BOT_THINK_TICKS = 5;
 // Bots : pseudos attribués dans cet ordre, précédés du préfixe interdit aux joueurs (même
 // préfixe dans client-app/ui/ui.js).
 export const BOT_PREFIX = '[BOT]';

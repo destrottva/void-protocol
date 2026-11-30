@@ -39,7 +39,7 @@ const KILL_HEIGHT = -8;
 const DOOM_DELAY = 0.8;
 const SPAWN_RING = 3;
 
-const PUSH = Object.freeze({
+export const PUSH = Object.freeze({
   range: 2.6,
   minAlignment: Math.cos((70 * Math.PI) / 180),
   strength: 18,
@@ -114,7 +114,6 @@ class HolographicRound {
         creditLeft: 0,
         recovery: 0,
         doomLeft: null,
-        brain: null,
       });
     });
   }
@@ -223,54 +222,6 @@ class HolographicRound {
       paused: this.#paused,
       tiles,
     };
-  }
-
-  // Décision d'un bot : mêmes intentions qu'un joueur humain.
-  botInput(playerId, dt) {
-    const fighter = this.#fighters.get(playerId);
-    if (!fighter?.alive || fighter.doomLeft !== null || fighter.stun > 0) {
-      return { ...NEUTRAL_INPUT };
-    }
-    const brain = (fighter.brain ??= { wave: -1, react: 0, goal: null, aim: false, pushWait: 1 });
-    const { body } = fighter;
-    brain.pushWait = Math.max(0, brain.pushWait - dt);
-
-    // Une poussée se prépare en deux décisions : se tourner, puis frapper.
-    if (brain.aim) {
-      brain.aim = false;
-      const enemy = this.#pushTarget(fighter);
-      if (enemy) {
-        const aim = this.#aimAt(body, enemy.body);
-        return { x: aim.x * 0.05, z: aim.z * 0.05, jump: false, action: true };
-      }
-    }
-    if (fighter.cooldown === 0 && brain.pushWait === 0 && !body.falling) {
-      const enemy = this.#pushTarget(fighter);
-      if (enemy) {
-        brain.aim = true;
-        brain.pushWait = randomBetween(1.2, 3);
-        const aim = this.#aimAt(body, enemy.body);
-        return { x: aim.x * 0.05, z: aim.z * 0.05, jump: false, action: false };
-      }
-    }
-
-    if (this.#stage !== 'announce') return { ...NEUTRAL_INPUT };
-
-    if (brain.wave !== this.#wave) {
-      brain.wave = this.#wave;
-      brain.react = randomBetween(0.3, 0.9);
-      brain.goal = null;
-    }
-    brain.react -= dt;
-    if (brain.react > 0) return { ...NEUTRAL_INPUT };
-
-    if (brain.goal === null) brain.goal = this.#chooseGoal(body);
-    const dx = tileX(brain.goal) - body.x;
-    const dz = tileZ(brain.goal) - body.z;
-    const distance = Math.hypot(dx, dz);
-    if (distance < 0.3) return { ...NEUTRAL_INPUT };
-    const heading = this.#safeHeading(body, dx / distance, dz / distance);
-    return { x: heading.x, z: heading.z, jump: false, action: false };
   }
 
   // Actions de debug réservées aux administrateurs. Renvoie false si l'action est refusée.
@@ -442,59 +393,6 @@ class HolographicRound {
       tile.fallen = false;
     }
     this.#startWave(events);
-  }
-
-  // Tuile libre la plus proche d'un bot portant la forme cible (avec une petite chance de
-  // se tromper et de viser une dalle quelconque).
-  #chooseGoal(body) {
-    const active = this.#activeIndexes();
-    const mistaken = Math.random() < 0.1;
-    const candidates = mistaken
-      ? active
-      : active.filter((index) => this.#tiles[index].shape === this.#target);
-    const pool = candidates.length > 0 ? candidates : active;
-    return pool.reduce((best, index) => {
-      const distance = Math.hypot(tileX(index) - body.x, tileZ(index) - body.z);
-      const bestDistance = Math.hypot(tileX(best) - body.x, tileZ(best) - body.z);
-      return distance < bestDistance ? index : best;
-    });
-  }
-
-  // Direction la plus proche de celle voulue qui reste au-dessus de dalles : un bot ne
-  // traverse pas volontairement un trou laissé par une dalle disparue.
-  #safeHeading(body, wantedX, wantedZ) {
-    for (const turn of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) {
-      const cos = Math.cos(turn);
-      const sin = Math.sin(turn);
-      const x = wantedX * cos - wantedZ * sin;
-      const z = wantedX * sin + wantedZ * cos;
-      const isSafe = [0.8, 1.6].every((reach) => this.#isSupported(body.x + x * reach, body.z + z * reach));
-      if (isSafe) return { x, z };
-    }
-    return { x: wantedX, z: wantedZ };
-  }
-
-  // Adversaire que le bot pourrait pousser dans l'instant, ou undefined.
-  #pushTarget(fighter) {
-    let best;
-    let bestDistance = PUSH.range * 0.85;
-    for (const other of this.#fighters.values()) {
-      if (other === fighter || !other.alive || other.stun > 0 || other.doomLeft !== null) continue;
-      if (other.body.falling) continue;
-      const distance = Math.hypot(other.body.x - fighter.body.x, other.body.z - fighter.body.z);
-      if (distance < bestDistance) {
-        best = other;
-        bestDistance = distance;
-      }
-    }
-    return best;
-  }
-
-  #aimAt(from, to) {
-    const dx = to.x - from.x;
-    const dz = to.z - from.z;
-    const distance = Math.hypot(dx, dz) || 1;
-    return { x: dx / distance, z: dz / distance };
   }
 
   // Pendant l'étourdissement, les entrées sont neutralisées ; les touches encore maintenues

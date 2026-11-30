@@ -24,6 +24,7 @@ server/                      Serveur de jeu
     GameManager.js           Gestionnaire central et déroulement du tournoi
     scoring.js               Classements et points
     HolographicProtocols.js  Mini-jeu « Protocoles Holographiques »
+    HolographicProtocolsBot.js  Pilote des bots de « Protocoles Holographiques »
     HangarEscape.js          Mini-jeu « Traversée sous Haute Surveillance » et ses rotations
     HangarMap.js             Carte du hangar : obstacles, poste de tir, sas
     shared/
@@ -171,9 +172,10 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
   scores et le podium. Il reste dans le salon après « Rejouer ».
 - Dans un mini-jeu, un bot compte comme un joueur (formule et tours de Chasseur compris).
 - Un bot est prêt d'office sur l'écran des règles et figure dans le compteur « Prêt ».
-- Un bot n'envoie que des intentions de déplacement, comme un humain : le serveur les
-  décide (méthode optionnelle `botInput` de la manche, 6 décisions par seconde). Un mini-jeu
-  sans `botInput` a des bots immobiles.
+- Un bot n'envoie que des entrées de joueur (celles de `game:input`) : la manche lui applique
+  les mêmes collisions, recharges et blocages qu'à un humain.
+- Le serveur calcule ces entrées à chaque pas, d'après l'état diffusé aux joueurs, avec un
+  module « pilote » propre à chaque mini-jeu. Un mini-jeu sans pilote a des bots immobiles.
 
 ### Mode admin
 
@@ -339,9 +341,15 @@ Compléments facultatifs du module :
 Compléments facultatifs de la manche : `removePlayer` renvoie `false` quand le départ ne
 vaut pas élimination ; `isOver()` remplace la condition de fin par défaut ; `getReport()`
 fournit le bilan transmis à `recordRound` ; `getGameState()` donne l'état propre au
-mini-jeu, envoyé dans `game:state.game` ; `botInput(playerId, dt)` →
-`{ x, z, jump, action }` pilote les bots ; `debug(action)` exécute une action admin
+mini-jeu, envoyé dans `game:state.game` ; `debug(action)` exécute une action admin
 (`false` si refusée). Les joueurs de `getState()` peuvent porter des champs en plus.
+
+**Pilote des bots** (facultatif) : un module `<MiniJeu>Bot.js` par mini-jeu, exportant
+`createPilot({ playerId, setup, shared, random? })` → `{ think(state, dt) }`, qui renvoie une
+entrée de `game:input`. Le gestionnaire central crée un pilote par bot et par manche
+(`shared` est un objet commun aux pilotes d'une même manche) et l'appelle à chaque pas avec
+l'état diffusé aux joueurs. Un pilote ne lit que cet état et `setup`. Enregistrement : table
+`BOT_PILOTS` de `server/minigames/GameManager.js`.
 
 **Client** : `{ id, controlsHint, createScene(setup), createView? }`. `createScene` renvoie
 `{ group, update(delta, time, game), isOverGround(x, z) }`, où `game` est l'état propre au
@@ -388,8 +396,15 @@ vaut `{ mouseAction, keyAction, canZoom, zoomSensitivity }` : ce qui déclenche 
   départagés par le **nombre d'éliminations causées**, puis ex æquo. Seul, la manche s'arrête
   à l'élimination du joueur.
 - Pas de bouton « Simuler fin de manche ».
-- Bots : après 0,3 à 0,9 s, rejoignent la dalle-cible libre la plus proche (10 % d'erreur),
-  contournent les trous, poussent un adversaire à portée toutes les 1,2 à 3 s.
+- Bots (`HolographicProtocolsBot.js`) :
+  - après 0,4 à 0,8 s de réaction à l'annonce, ils rejoignent une dalle cible proche et peu
+    occupée, en ne marchant que sur des dalles en place, puis s'y maintiennent jusqu'à la
+    vague suivante ;
+  - une fois sur dix, ils choisissent une dalle moins bonne ; ils ne visent pas toujours le
+    centre ;
+  - ils ne sautent pas : sans chemin à pied vers une dalle cible, ils restent sur place ;
+  - ils ne poussent qu'un joueur juste devant eux et à portée, après 0,2 à 0,6 s, avec au
+    moins 0,8 à 2 s entre deux poussées, sans se retourner pour chasser.
 
 ### Debug de la map (admin)
 

@@ -23,17 +23,25 @@
 //   isOver() : la manche décide elle-même de sa fin avant le temps limite.
 //   getReport() : bilan transmis à la série.
 //   getGameState() : état propre au mini-jeu, ajouté à game:state sous la clé `game`.
-//   botInput(playerId, dt) : décision d'un bot.
 //   debug(action) : actions réservées aux administrateurs.
+//
+// Pilote des bots, facultatif : un module par mini-jeu exportant
+//   createPilot({ playerId, setup, shared }) -> { think(state, dt) -> entrée de game:input }
+// Il y a un pilote par bot et par manche ; shared est un objet commun aux pilotes d'une même
+// manche. À chaque pas, le pilote reçoit l'état diffusé aux joueurs (comme game:state).
 
-import { BOT_THINK_TICKS, ROUNDS_PER_GAME, TICK_RATE, TIMINGS } from '../config.js';
+import { ROUNDS_PER_GAME, TICK_RATE, TIMINGS } from '../config.js';
 import hangarEscape from './HangarEscape.js';
 import HolographicProtocols from './HolographicProtocols.js';
+import { createPilot as createHolographicPilot } from './HolographicProtocolsBot.js';
 import { rankPerformances, rankRound, rankStandings } from './scoring.js';
 
 // Registre des mini-jeux : l'ordre de cette liste est celui du lobby et d'une sélection
 // personnalisée.
 export const MINI_GAMES = Object.freeze([HolographicProtocols, hangarEscape]);
+
+// Pilotes des bots. Sans pilote, les bots d'un mini-jeu restent immobiles.
+const BOT_PILOTS = new Map([[HolographicProtocols.id, createHolographicPilot]]);
 
 const MAX_STEPS_PER_FRAME = 5;
 
@@ -100,6 +108,8 @@ export class Tournament {
   #loop = null;
   #round = null;
   #participants = new Map();
+  // Pilotes des bots de la manche en cours, par identifiant de joueur.
+  #pilots = new Map();
   #ready = new Set();
   #tick = 0;
   #results = [];
@@ -331,6 +341,7 @@ export class Tournament {
         ]),
     );
     this.#tick = 0;
+    this.#createPilots();
 
     if (game.prepMs) {
       this.#setPhase('countdown', game.prepMs);
@@ -391,21 +402,32 @@ export class Tournament {
     }, stepMs / 2);
   }
 
-  // Les bots décident quelques fois par seconde, avec les mêmes intentions qu'un joueur.
-  #thinkBots() {
-    if (typeof this.#round.botInput !== 'function') return;
-    const dt = BOT_THINK_TICKS / TICK_RATE;
-    for (const participant of this.#participants.values()) {
-      if (!participant.bot || participant.eliminatedTick !== null) continue;
-      const input = this.#round.botInput(participant.id, dt);
-      if (input) this.#round.setInput(participant.id, input, this.#phase === 'playing');
+  #createPilots() {
+    this.#pilots.clear();
+    const createPilot = BOT_PILOTS.get(this.#game.id);
+    if (!createPilot) return;
+    const setup = this.#round.getSetup();
+    const shared = {};
+    for (const { id, bot } of this.#participants.values()) {
+      if (bot) this.#pilots.set(id, createPilot({ playerId: id, setup, shared }));
+    }
+  }
+
+  // À chaque pas, chaque bot envoie ses entrées comme un joueur, d'après l'état que les
+  // joueurs viennent de recevoir.
+  #driveBots(dt, live) {
+    if (this.#pilots.size === 0) return;
+    const state = this.#buildState();
+    for (const [id, pilot] of this.#pilots) {
+      if (this.#participants.get(id).eliminatedTick !== null) continue;
+      this.#round.setInput(id, pilot.think(state, dt), live);
     }
   }
 
   #simulateStep(dt) {
-    this.#tick += 1;
     const live = this.#phase === 'playing';
-    if (this.#tick % BOT_THINK_TICKS === 0) this.#thinkBots();
+    this.#driveBots(dt, live);
+    this.#tick += 1;
     const { events, eliminations } = this.#round.step(dt, { live, timeMs: this.#timeMs() });
     for (const event of events) this.#broadcast('game:event', event);
     for (const { playerId, by } of eliminations) this.#eliminate(playerId, by, this.#tick);
