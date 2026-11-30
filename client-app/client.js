@@ -26,7 +26,7 @@ let followedId = null;
 
 const audio = createAudio();
 const stage = createStage(document.getElementById('viewport'));
-const gameManager = createGameManager(stage);
+const gameManager = createGameManager(stage, { readLook: () => input.readLook() });
 const network = createNetwork(SERVER_URL);
 
 const ui = createUI({
@@ -57,10 +57,17 @@ const ui = createUI({
 });
 
 const input = createInput({
+  lockTarget: stage.canvas,
+  readViewTime: () => gameManager.viewTime,
   onChange: (state) => {
     if (isRoundPhase()) network.send('game:input', state);
   },
   onActionPress: cycleSpectatorView,
+  onLockChange: refreshHud,
+  onZoom: (zoomed) => {
+    if (zoomed) audio.play('zoom');
+    refreshHud();
+  },
 });
 
 function isRoundPhase() {
@@ -100,6 +107,7 @@ function exitRoom({ forget = true } = {}) {
   phase = null;
   gameState = null;
   input.setEnabled(false);
+  input.setFirstPerson(null);
   gameManager.unload();
   stage.setCameraMode('menu');
   if (wasInRoom) ui.showMenu(profile);
@@ -165,10 +173,11 @@ function applyPhase(nextPhase) {
       enterRound(previous);
       break;
     case 'scores': {
-      leaveRound();
+      // Entre deux rotations d'un mini-jeu en vue subjective, la souris reste capturée.
+      leaveRound({ keepPointer: phase.interim === true });
       ui.showScores(phase, selfId);
       const mine = phase.results.find((result) => result.id === selfId);
-      if (mine?.rank === 1) audio.play('roundWin');
+      if (!phase.interim && mine?.rank === 1) audio.play('roundWin');
       break;
     }
     case 'podium':
@@ -193,16 +202,31 @@ function enterRound(previous) {
       selfId: session.playerId,
     });
     ui.clearCountdown();
+    orientView();
   }
+  gameManager.setPrep(phase.phase === 'countdown');
   gameManager.pushState(gameState);
   ui.showHud(phase, gameManager.controlsHint);
   input.setEnabled(true);
-  input.resend();
   refreshHud();
+  // Renvoie les entrées maintenues : au signal de départ, le serveur les prend en compte.
+  input.resend();
 }
 
-function leaveRound() {
+// Début d'une manche en vue subjective : le regard part de l'orientation donnée par le
+// serveur, et le rôle est annoncé pendant la préparation.
+function orientView() {
+  const { view } = gameManager;
+  const self = selfFighter();
+  if (!view || !self?.alive) return;
+  input.setLook({ yaw: self.ry - Math.PI, pitch: self.pitch });
+  if (phase.phase === 'countdown') audio.play(view.role === 'sniper' ? 'hunter' : 'fugitive');
+}
+
+// keepPointer : la souris reste capturée jusqu'à la rotation suivante.
+function leaveRound({ keepPointer = false } = {}) {
   input.setEnabled(false);
+  if (!keepPointer) input.setFirstPerson(null);
   gameState = null;
   followedId = null;
   ui.clearCountdown();
@@ -216,38 +240,43 @@ function selfFighter() {
 function refreshHud() {
   if (!gameState || !room || !session) return;
   const fighters = new Map(gameState.players.map((player) => [player.id, player]));
-  const self = selfFighter();
-  const spectating = !self?.alive;
+  const spectating = !selfFighter()?.alive;
+  const prep = phase.phase === 'countdown';
+  const { view } = gameManager;
+  const immersed = Boolean(view) && !spectating;
+
+  input.setFirstPerson(
+    immersed ? { ...view.controls, frozen: prep && view.blindDuringPrep } : null,
+  );
 
   if (spectating) {
-    if (followedId && !fighters.get(followedId)?.alive) followedId = null;
+    const followed = fighters.get(followedId);
+    if (!followed || !gameManager.isFollowable(followed)) followedId = null;
     stage.setCameraMode('spectator', followedId);
   } else {
-    stage.setCameraMode('game');
+    stage.setCameraMode(immersed ? 'firstPerson' : 'game');
   }
 
+  const hud = gameManager.describeHud(gameState, prep);
   ui.updateHud({
+    ...hud,
     timeLeftMs: gameState.timeLeftMs,
-    aliveCount: gameState.players.filter((player) => player.alive).length,
-    cooldown: self?.cooldown ?? 0,
     spectating,
     followedName: room.players.find((player) => player.id === followedId)?.name ?? null,
+    locked: input.locked,
     players: room.players.map((player) => ({
       ...player,
       isSelf: player.id === session.playerId,
-      status: !fighters.has(player.id)
-        ? 'absent'
-        : fighters.get(player.id).alive
-          ? 'alive'
-          : 'out',
+      status: hud.statusOf(fighters.get(player.id)),
     })),
   });
 }
 
-// En spectateur : vue d'ensemble, puis chaque survivant à tour de rôle.
+// En spectateur : vue d'ensemble, puis chaque joueur pouvant être suivi à tour de rôle.
 function cycleSpectatorView() {
-  if (!isRoundPhase() || selfFighter()?.alive) return;
-  const views = [null, ...gameState.players.filter((p) => p.alive).map((p) => p.id)];
+  if (!isRoundPhase() || !gameState || selfFighter()?.alive) return;
+  const followable = gameState.players.filter((player) => gameManager.isFollowable(player));
+  const views = [null, ...followable.map((player) => player.id)];
   followedId = views[(views.indexOf(followedId) + 1) % views.length];
   refreshHud();
 }
@@ -286,9 +315,12 @@ network.on('tournament:countdown', ({ value }) => {
 
 network.on('game:state', (state) => {
   if (!session || !isRoundPhase()) return;
+  const cooldownBefore = selfFighter()?.cooldown ?? 0;
   gameState = state;
   gameManager.pushState(state);
   refreshHud();
+  const reloaded = cooldownBefore > 0 && selfFighter()?.cooldown === 0;
+  if (reloaded && gameManager.view?.role === 'sniper') audio.play('reload');
 });
 
 network.on('game:event', (event) => {
@@ -298,6 +330,8 @@ network.on('game:event', (event) => {
   if (event.type === 'jump') audio.play('jump', isSelf ? 1 : 0.35);
   else if (event.type === 'push') audio.play('push', isSelf ? 1 : 0.5);
   else if (event.type === 'eliminated') audio.play('eliminated', isSelf ? 1 : 0.6);
+  else if (event.type === 'shot') audio.play('plasma', isSelf ? 1 : 0.7);
+  else if (event.type === 'escaped') audio.play('saved', isSelf ? 1 : 0.5);
 });
 
 // Une autre fenêtre a repris la place : la session enregistrée lui appartient.

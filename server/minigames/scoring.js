@@ -18,13 +18,27 @@ function survivalValue(entry) {
   return entry.eliminatedTick === null ? Number.MAX_SAFE_INTEGER : entry.eliminatedTick;
 }
 
+function withPoints(ranked) {
+  return ranked.map((entry) => ({ ...entry, points: POINTS_BY_RANK[entry.rank - 1] ?? 0 }));
+}
+
 // Classement d'une manche : durée de survie, puis nombre d'éliminations causées.
 export function rankRound(participants) {
   const ranked = assignRanks(
     participants,
     (a, b) => survivalValue(b) - survivalValue(a) || b.kills - a.kills,
   );
-  return ranked.map((entry) => ({ ...entry, points: POINTS_BY_RANK[entry.rank - 1] ?? 0 }));
+  return withPoints(ranked);
+}
+
+// Classement d'un mini-jeu noté à la performance sur l'ensemble de ses rotations :
+// performance, puis nombre d'éliminations causées.
+export function rankPerformances(entries) {
+  const ranked = assignRanks(
+    entries,
+    (a, b) => b.performance - a.performance || b.kills - a.kills,
+  );
+  return withPoints(ranked);
 }
 
 // Classement du tournoi : total de points, puis total d'éliminations causées.

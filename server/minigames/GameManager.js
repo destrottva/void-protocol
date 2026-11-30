@@ -5,16 +5,46 @@
 //   { id, name, rules, durationMs, allowSimulateEnd, create(playerIds) }
 // create() renvoie une manche exposant :
 //   getSetup(), setInput(playerId, input, live), removePlayer(playerId),
-//   step(dt) -> { events, eliminations: [{ playerId, by }] }, getState()
+//   step(dt, { live, timeMs }) -> { events, eliminations: [{ playerId, by }] }, getState()
+//
+// Compléments facultatifs du module :
+//   prepMs : préparation à la place du simple compte à rebours. La simulation tourne déjà
+//     (live: false) et le « 3, 2, 1 » n'occupe que les dernières secondes.
+//   roundUnit : nom d'une manche à l'écran (« Manche » par défaut).
+//   createSeries(playerIds), à la place de create() : le mini-jeu fixe lui-même sa suite
+//     de manches, précédée d'un seul écran des règles, et les points ne sont distribués
+//     qu'une fois, à la fin. La série expose :
+//       roundCount,
+//       nextRound(connectedIds) -> { playerIds, round } ou null quand elle est terminée,
+//       recordRound(round.getReport()),
+//       getStats() -> [{ id, performance, kills, saved, bonus, gain }]
+// Compléments facultatifs de la manche :
+//   removePlayer() renvoie false : ce départ ne vaut pas élimination.
+//   isOver() : la manche décide elle-même de sa fin avant le temps limite.
+//   getReport() : bilan transmis à la série.
 
 import { ROUNDS_PER_GAME, TICK_RATE, TIMINGS } from '../config.js';
-import { rankRound, rankStandings } from './scoring.js';
+import hangarEscape from './HangarEscape.js';
+import { rankPerformances, rankRound, rankStandings } from './scoring.js';
 import testArena from './TestArena.js';
 
 // L'ordre de cette liste est l'ordre de rotation ; elle est parcourue en boucle.
-export const MINI_GAMES = Object.freeze([testArena]);
+export const MINI_GAMES = Object.freeze([testArena, hangarEscape]);
 
 const MAX_STEPS_PER_FRAME = 5;
+
+const toTicks = (ms) => Math.round((ms / 1000) * TICK_RATE);
+
+// Série classique : un nombre fixe de manches, des points à la fin de chacune.
+function createClassicSeries(game) {
+  return {
+    roundCount: ROUNDS_PER_GAME,
+    nextRound: (connectedIds) => ({
+      playerIds: connectedIds,
+      round: game.create(connectedIds),
+    }),
+  };
+}
 
 export class Tournament {
   #gameCount;
@@ -24,7 +54,12 @@ export class Tournament {
   #onScoresChanged;
   #totals = new Map();
   #phase = 'rules';
-  #roundIndex = 0;
+  #gameIndex = 0;
+  #series = null;
+  // Nombre de manches commencées dans le mini-jeu en cours.
+  #roundNumber = 0;
+  // Vrai sur un tableau des scores provisoire, entre deux manches d'une série.
+  #interim = false;
   #phaseDurationMs = 0;
   #phaseEndsAt = 0;
   #timer = null;
@@ -51,8 +86,12 @@ export class Tournament {
   }
 
   get #game() {
-    const gameIndex = Math.floor(this.#roundIndex / ROUNDS_PER_GAME);
-    return this.#games[gameIndex % this.#games.length];
+    return this.#games[this.#gameIndex % this.#games.length];
+  }
+
+  // Vrai si le mini-jeu en cours gère sa propre série de manches.
+  get #hasOwnSeries() {
+    return typeof this.#game.createSeries === 'function';
   }
 
   start() {
@@ -75,12 +114,7 @@ export class Tournament {
       phase: this.#phase,
       durationMs: this.#phaseDurationMs,
       remainingMs: Math.max(0, this.#phaseEndsAt - Date.now()),
-      round: {
-        gameNumber: Math.floor(this.#roundIndex / ROUNDS_PER_GAME) + 1,
-        gameCount: this.#gameCount,
-        roundNumber: (this.#roundIndex % ROUNDS_PER_GAME) + 1,
-        roundsPerGame: ROUNDS_PER_GAME,
-      },
+      round: this.#roundInfo(),
       game: { id: game.id, name: game.name, rules: game.rules },
     };
 
@@ -95,6 +129,7 @@ export class Tournament {
     if (this.#phase === 'scores') {
       payload.results = this.#results;
       payload.standings = this.#standings;
+      if (this.#hasOwnSeries) payload.interim = this.#interim;
     }
     if (this.#phase === 'podium') {
       payload.standings = this.#standings;
@@ -108,12 +143,14 @@ export class Tournament {
     this.#round.setInput(playerId, input, this.#phase === 'playing');
   }
 
-  // Un joueur qui se déconnecte est éliminé de la manche en cours.
+  // Un joueur qui se déconnecte est éliminé de la manche en cours, sauf si la manche juge
+  // que son départ ne compte pas comme tel.
   handleDisconnect(playerId) {
     if (this.#phase !== 'countdown' && this.#phase !== 'playing') return;
-    this.#round.removePlayer(playerId);
-    // Entre deux pas de simulation : après le dernier pas, avant le suivant.
-    this.#eliminate(playerId, null, this.#tick + 0.5);
+    if (this.#round.removePlayer(playerId) !== false) {
+      // Entre deux pas de simulation : après le dernier pas, avant le suivant.
+      this.#eliminate(playerId, null, this.#tick + 0.5);
+    }
     this.#broadcast('game:state', this.#buildState());
   }
 
@@ -155,6 +192,27 @@ export class Tournament {
     return true;
   }
 
+  // Avancement affiché par le client : mini-jeu, manche et dernière étape du tournoi.
+  #roundInfo() {
+    const ownSeries = this.#hasOwnSeries;
+    const gameNumber = this.#gameIndex + 1;
+    // Sur l'écran des règles, la manche annoncée est celle qui va commencer.
+    const roundNumber = this.#phase === 'rules' ? this.#roundNumber + 1 : this.#roundNumber;
+    // Une série propre n'est connue qu'à la fin des règles.
+    const roundsPerGame = ownSeries ? (this.#series?.roundCount ?? null) : ROUNDS_PER_GAME;
+    const closesGame = ownSeries
+      ? this.#phase === 'scores' && !this.#interim
+      : roundNumber === ROUNDS_PER_GAME;
+    return {
+      gameNumber,
+      gameCount: this.#gameCount,
+      roundNumber,
+      roundsPerGame,
+      unit: this.#game.roundUnit ?? 'Manche',
+      isLast: closesGame && gameNumber === this.#gameCount,
+    };
+  }
+
   #setPhase(phase, durationMs) {
     this.#phase = phase;
     this.#phaseDurationMs = durationMs;
@@ -177,6 +235,7 @@ export class Tournament {
     this.#round = null;
     this.#participants.clear();
     this.#ready.clear();
+    this.#interim = false;
     this.#setPhase('rules', TIMINGS.rulesMs);
     this.#announcePhase();
     this.#scheduleCountdown(TIMINGS.rulesMs);
@@ -198,21 +257,41 @@ export class Tournament {
 
   // Les participants de la manche sont les joueurs connectés à cet instant.
   #startCountdown() {
+    const game = this.#game;
     const players = this.#getPlayers().filter((player) => player.connected);
+    const connectedIds = players.map((player) => player.id);
+    this.#series ??= game.createSeries?.(connectedIds) ?? createClassicSeries(game);
+
+    const next = this.#series.nextRound(connectedIds);
+    if (!next) {
+      this.#showPerformances(false);
+      return;
+    }
+    this.#roundNumber += 1;
+    this.#round = next.round;
     this.#participants = new Map(
-      players.map((player) => [
-        player.id,
-        {
-          id: player.id,
-          name: player.name,
-          color: player.color,
-          eliminatedTick: null,
-          kills: 0,
-        },
-      ]),
+      players
+        .filter((player) => next.playerIds.includes(player.id))
+        .map((player) => [
+          player.id,
+          {
+            id: player.id,
+            name: player.name,
+            color: player.color,
+            eliminatedTick: null,
+            kills: 0,
+          },
+        ]),
     );
-    this.#round = this.#game.create(players.map((player) => player.id));
     this.#tick = 0;
+
+    if (game.prepMs) {
+      this.#setPhase('countdown', game.prepMs);
+      this.#announcePhase();
+      this.#announcePreparation(toTicks(game.prepMs));
+      this.#startLoop();
+      return;
+    }
     this.#setPhase('countdown', TIMINGS.countdownFrom * TIMINGS.countdownStepMs);
     this.#announcePhase();
     this.#countDown(TIMINGS.countdownFrom);
@@ -221,34 +300,45 @@ export class Tournament {
   #countDown(value) {
     if (value === 0) {
       this.#startPlaying();
+      this.#startLoop();
       return;
     }
     this.#broadcast('tournament:countdown', { value });
     this.#timer = setTimeout(() => this.#countDown(value - 1), TIMINGS.countdownStepMs);
   }
 
+  // Pendant une préparation, le compte à rebours suit les pas de simulation.
+  #announcePreparation(remainingTicks) {
+    const value = remainingTicks / toTicks(TIMINGS.countdownStepMs);
+    if (Number.isInteger(value) && value >= 1 && value <= TIMINGS.countdownFrom) {
+      this.#broadcast('tournament:countdown', { value });
+    }
+  }
+
   #startPlaying() {
     this.#setPhase('playing', this.#game.durationMs);
     this.#announcePhase();
     this.#broadcast('tournament:countdown', { value: 0 });
+  }
 
+  // Pas de simulation fixe : la durée de la manche ne dépend pas de la précision de
+  // setInterval.
+  #startLoop() {
     const stepMs = 1000 / TICK_RATE;
     let previous = performance.now();
     let pending = 0;
-    // Pas de simulation fixe : la durée de la manche ne dépend pas de la précision
-    // de setInterval.
     this.#loop = setInterval(() => {
       const now = performance.now();
       pending = Math.min(pending + now - previous, stepMs * MAX_STEPS_PER_FRAME);
       previous = now;
 
       let advanced = false;
-      while (pending >= stepMs && this.#phase === 'playing') {
+      while (pending >= stepMs && this.#round) {
         pending -= stepMs;
         advanced = true;
         this.#simulateStep(1 / TICK_RATE);
       }
-      if (advanced && this.#phase === 'playing') {
+      if (advanced && this.#round) {
         this.#broadcast('game:state', this.#buildState());
       }
     }, stepMs / 2);
@@ -256,15 +346,24 @@ export class Tournament {
 
   #simulateStep(dt) {
     this.#tick += 1;
-    const { events, eliminations } = this.#round.step(dt);
+    const live = this.#phase === 'playing';
+    const { events, eliminations } = this.#round.step(dt, { live, timeMs: this.#timeMs() });
     for (const event of events) this.#broadcast('game:event', event);
     for (const { playerId, by } of eliminations) this.#eliminate(playerId, by, this.#tick);
 
-    const timeIsUp = this.#tick >= (this.#game.durationMs / 1000) * TICK_RATE;
-    if (timeIsUp || this.#isRoundDecided()) {
+    const { durationMs, prepMs = 0 } = this.#game;
+    const timeIsUp = this.#tick >= toTicks(prepMs + durationMs);
+    const over = this.#round.isOver ? this.#round.isOver() : this.#isRoundDecided();
+    if (timeIsUp || over) {
       this.#broadcast('game:state', this.#buildState());
       this.#endRound();
+      return;
     }
+    if (live) return;
+
+    const remaining = toTicks(prepMs) - this.#tick;
+    if (remaining <= 0) this.#startPlaying();
+    else this.#announcePreparation(remaining);
   }
 
   #eliminate(playerId, by, tick) {
@@ -280,8 +379,8 @@ export class Tournament {
     });
   }
 
-  // À plusieurs, la manche s'arrête quand il reste au plus un survivant ; seul, quand
-  // le joueur est éliminé.
+  // Règle par défaut. À plusieurs, la manche s'arrête quand il reste au plus un
+  // survivant ; seul, quand le joueur est éliminé.
   #isRoundDecided() {
     let alive = 0;
     for (const participant of this.#participants.values()) {
@@ -290,23 +389,107 @@ export class Tournament {
     return this.#participants.size > 1 ? alive <= 1 : alive === 0;
   }
 
+  // Date de la manche : négative pendant une préparation, 0 au signal de départ.
+  #timeMs() {
+    return Math.round((this.#tick / TICK_RATE) * 1000 - (this.#game.prepMs ?? 0));
+  }
+
   #buildState() {
-    const durationMs = this.#game.durationMs;
-    const elapsedMs = (this.#tick / TICK_RATE) * 1000;
+    const timeMs = this.#timeMs();
     return {
       tick: this.#tick,
-      timeMs: Math.round(elapsedMs),
-      timeLeftMs: Math.max(0, Math.round(durationMs - elapsedMs)),
+      timeMs,
+      timeLeftMs: Math.max(0, this.#game.durationMs - Math.max(0, timeMs)),
       players: this.#round.getState(),
     };
   }
 
   #endRound() {
     this.#clearTimers();
-    const ranked = rankRound([...this.#participants.values()]);
-    const players = this.#getPlayers();
-    const present = new Set(players.map((player) => player.id));
+    if (this.#hasOwnSeries) {
+      this.#series.recordRound(this.#round.getReport());
+      this.#showPerformances(true);
+      return;
+    }
 
+    const ranked = rankRound([...this.#participants.values()]);
+    this.#addToTotals(ranked);
+
+    this.#showScores(
+      [
+        ...ranked.map((entry) => ({
+          id: entry.id,
+          name: entry.name,
+          color: entry.color,
+          rank: entry.rank,
+          points: entry.points,
+          eliminations: entry.kills,
+          survived: entry.eliminatedTick === null,
+        })),
+        ...this.#getPlayers()
+          .filter((player) => !this.#participants.has(player.id))
+          .map((player) => ({
+            id: player.id,
+            name: player.name,
+            color: player.color,
+            rank: null,
+            points: 0,
+            eliminations: 0,
+            survived: false,
+          })),
+      ],
+      false,
+    );
+  }
+
+  // Tableau d'une série propre : provisoire entre deux manches, puis classement du
+  // mini-jeu avec les points officiels.
+  #showPerformances(interim) {
+    const players = this.#getPlayers();
+    const stats = new Map(this.#series.getStats().map((entry) => [entry.id, entry]));
+    const ranked = rankPerformances(
+      players
+        .filter((player) => stats.has(player.id))
+        .map(({ id, name, color }) => ({ ...stats.get(id), name, color })),
+    );
+    if (!interim) this.#addToTotals(ranked);
+
+    this.#showScores(
+      [
+        ...ranked.map((entry) => ({
+          id: entry.id,
+          name: entry.name,
+          color: entry.color,
+          rank: entry.rank,
+          points: interim ? 0 : entry.points,
+          eliminations: entry.kills,
+          saved: entry.saved,
+          bonus: entry.bonus,
+          performance: entry.performance,
+          gain: entry.gain,
+        })),
+        ...players
+          .filter((player) => !stats.has(player.id))
+          .map((player) => ({
+            id: player.id,
+            name: player.name,
+            color: player.color,
+            rank: null,
+            points: 0,
+            eliminations: 0,
+            saved: 0,
+            bonus: 0,
+            performance: 0,
+            gain: 0,
+          })),
+      ],
+      interim,
+    );
+  }
+
+  // Ajoute points et éliminations aux totaux des joueurs encore dans le salon.
+  #addToTotals(ranked) {
+    const present = new Set(this.#getPlayers().map((player) => player.id));
     for (const entry of ranked) {
       if (!present.has(entry.id)) continue;
       const totals = this.getTotals(entry.id);
@@ -315,33 +498,14 @@ export class Tournament {
         eliminations: totals.eliminations + entry.kills,
       });
     }
+  }
 
-    const absent = players
-      .filter((player) => !this.#participants.has(player.id))
-      .map((player) => ({
-        id: player.id,
-        name: player.name,
-        color: player.color,
-        rank: null,
-        points: 0,
-        eliminations: 0,
-        survived: false,
-      }));
-
-    this.#results = [
-      ...ranked.map((entry) => ({
-        id: entry.id,
-        name: entry.name,
-        color: entry.color,
-        rank: entry.rank,
-        points: entry.points,
-        eliminations: entry.kills,
-        survived: entry.eliminatedTick === null,
-      })),
-      ...absent,
-    ];
+  #showScores(results, interim) {
+    this.#clearTimers();
+    this.#results = results;
+    this.#interim = interim;
     this.#standings = rankStandings(
-      players.map((player) => ({
+      this.#getPlayers().map((player) => ({
         id: player.id,
         name: player.name,
         color: player.color,
@@ -357,8 +521,19 @@ export class Tournament {
   }
 
   #advance() {
-    if (this.#roundIndex + 1 < this.#gameCount * ROUNDS_PER_GAME) {
-      this.#roundIndex += 1;
+    // Entre deux manches d'une série propre, pas de nouvel écran des règles.
+    if (this.#interim) {
+      this.#startCountdown();
+      return;
+    }
+    if (!this.#hasOwnSeries && this.#roundNumber < ROUNDS_PER_GAME) {
+      this.#startRules();
+      return;
+    }
+    if (this.#gameIndex + 1 < this.#gameCount) {
+      this.#gameIndex += 1;
+      this.#series = null;
+      this.#roundNumber = 0;
       this.#startRules();
       return;
     }

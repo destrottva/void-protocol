@@ -1,7 +1,9 @@
-// Effets éphémères : désintégration à l'élimination et onde de poussée.
+// Effets éphémères : gerbe de particules, onde de poussée et trait de tir.
 
 import { disposeObject } from './dispose.js';
 import * as THREE from './three.js';
+
+const UP = new THREE.Vector3(0, 1, 0);
 
 export function createEffects(parent) {
   const active = new Set();
@@ -12,17 +14,19 @@ export function createEffects(parent) {
   }
 
   return {
-    burst(position, color) {
-      const count = 70;
+    // Désintégration à l'élimination par défaut ; plus petite pour un impact.
+    burst(position, color, { count = 70, size = 0.32, speed = 8, duration = 1.1 } = {}) {
       const positions = new Float32Array(count * 3);
       const velocities = Array.from({ length: count }, () =>
-        new THREE.Vector3().randomDirection().multiplyScalar(THREE.MathUtils.randFloat(2, 8)),
+        new THREE.Vector3()
+          .randomDirection()
+          .multiplyScalar(THREE.MathUtils.randFloat(speed / 4, speed)),
       );
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
       const material = new THREE.PointsMaterial({
         color,
-        size: 0.32,
+        size,
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
@@ -31,13 +35,38 @@ export function createEffects(parent) {
       points.position.copy(position);
       points.frustumCulled = false;
 
-      add(points, 1.1, (progress, age) => {
+      add(points, duration, (progress, age) => {
         velocities.forEach((velocity, index) => {
           positions[index * 3] = velocity.x * age;
           positions[index * 3 + 1] = velocity.y * age + age * 2;
           positions[index * 3 + 2] = velocity.z * age;
         });
         geometry.attributes.position.needsUpdate = true;
+        material.opacity = 1 - progress;
+      });
+    },
+
+    // Trait lumineux entre deux points, qui s'affine en s'éteignant.
+    tracer(from, to, color, radius = 0.07) {
+      const direction = to.clone().sub(from);
+      const length = direction.length();
+      if (length < 0.01) return;
+      const material = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius, radius, length, 8, 1, true),
+        material,
+      );
+      beam.position.copy(from).addScaledVector(direction, 0.5);
+      beam.quaternion.setFromUnitVectors(UP, direction.divideScalar(length));
+
+      add(beam, 0.32, (progress) => {
+        beam.scale.set(1 - progress * 0.85, 1, 1 - progress * 0.85);
         material.opacity = 1 - progress;
       });
     },

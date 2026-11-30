@@ -24,8 +24,11 @@ server/                      Serveur de jeu
     GameManager.js           Gestionnaire central et déroulement du tournoi
     scoring.js               Classements et points
     TestArena.js             Mini-jeu temporaire « Arène de test »
+    HangarEscape.js          Mini-jeu « Traversée sous Haute Surveillance » et ses rotations
+    HangarMap.js             Carte du hangar : obstacles, poste de tir, sas
     shared/
-      avatarPhysics.js       Physique des avatars, commune aux mini-jeux
+      avatarPhysics.js       Physique des avatars sur plateforme (vue plongeante)
+      boxPhysics.js          Physique parmi des obstacles, accroupissement, lancer de rayon
 client-app/                  Application de bureau
   main.js                    Processus principal Electron (fenêtre, presse-papiers)
   preload.js                 Pont sécurisé `window.desktop`
@@ -39,7 +42,7 @@ client-app/                  Application de bureau
     storage.js               Accès à `localStorage`
     snapshots.js             Mise en tampon et horloge de lecture des états reçus
     audio.js                 Sons synthétisés (Web Audio API)
-    input.js                 Clavier et souris
+    input.js                 Clavier et souris, capture de la souris en vue subjective
   engine/
     three.js                 Point d'import unique de Three.js
     stage.js                 Rendu, lumières, ombres, caméras
@@ -53,6 +56,8 @@ client-app/                  Application de bureau
   minigames/                 Un module par mini-jeu + gestionnaire central
     GameManager.js           Gestionnaire central et affichage interpolé des avatars
     TestArena.js             Scène de l'arène de test
+    HangarEscape.js          Décor du hangar
+    HangarView.js            Vue subjective du hangar : caméra, lasers, tirs, HUD
 ```
 
 Les dossiers `node_modules/` et `client-app/dist/` (installateur généré) ne sont pas
@@ -95,7 +100,9 @@ versionnés. À la racine, le fichier `render.yaml` décrit l'hébergement du se
     la manche (`core/snapshots.js`), ce qui absorbe la gigue du réseau ; si un état tarde,
     le mouvement est prolongé 50 ms au plus ;
   - l'avatar pivote progressivement vers sa direction (interpolation d'angle) et la cadence
-    de marche est lissée.
+    de marche est lissée ;
+  - en vue subjective, la caméra suit la position ainsi rejouée, mais l'orientation du
+    regard répond sans délai à la souris.
 - Three.js reste en **0.181** : les versions récentes ont retiré `PCFSoftShadowMap`
   (ombres douces).
 - `PLAYER_COLORS` (`server/config.js`) et la liste de `client-app/ui/colors.js` doivent
@@ -153,14 +160,15 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 - Dans le lobby, une déconnexion libère la place immédiatement.
 - Pendant un tournoi, la place et les points sont réservés **60 s**. Le joueur revenu à temps
   reprend à la manche suivante.
-- Une déconnexion pendant une manche vaut élimination.
+- Une déconnexion pendant une manche vaut élimination, sauf règle propre au mini-jeu.
 - Un départ volontaire libère la place immédiatement.
 - Une reconnexion avec la même session ferme l'ancienne connexion.
 
 ### Tournoi
 
-- L'hôte choisit **1 à 10 mini-jeux** (10 par défaut). Chaque mini-jeu se joue en
-  **2 manches**.
+- L'hôte choisit **1 à 10 mini-jeux** (10 par défaut). Un mini-jeu se joue en
+  **2 manches**, sauf s'il fixe lui-même sa suite de manches (voir « Mini-jeux à
+  rotations »).
 - Rotation : ordre d'enregistrement dans `server/minigames/GameManager.js`, parcouru en
   boucle.
 - Déroulement de chaque manche : écran des règles (10 s au plus) → compte à rebours
@@ -176,29 +184,52 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
     joueur qui n'est pas prêt.
 - Participent à une manche les joueurs connectés au début du compte à rebours.
 - La manche s'arrête à la fin du temps du mini-jeu, ou quand il reste au plus un survivant
-  (seul : quand le joueur est éliminé).
+  (seul : quand le joueur est éliminé), sauf si le mini-jeu fixe sa propre condition de fin.
 - Les points s'additionnent d'une manche à l'autre.
 - Après le podium, l'hôte peut rejouer : retour au lobby, points remis à zéro, joueurs
   déconnectés retirés.
 
+### Mini-jeux à rotations
+
+Un mini-jeu qui fixe sa propre suite de manches (appelées ici « rotations ») suit ce
+déroulement :
+
+- Un seul écran des règles, avec le bouton « Prêt », avant la première rotation.
+- Chaque rotation commence par une **préparation** qui remplace le compte à rebours. La
+  simulation tourne déjà et le `3, 2, 1, GO` occupe les dernières secondes.
+- Après **chaque** rotation, dernière comprise, un tableau provisoire (5 s) montre le cumul
+  des performances, sans points officiels. La rotation suivante s'enchaîne sans écran des
+  règles.
+- Une fois la suite terminée, le tableau final (5 s) classe les joueurs à la performance et
+  distribue les **points officiels une seule fois**.
+- Les participants sont fixés à chaque rotation : les joueurs connectés au début de sa
+  préparation.
+
 ### Déplacements et collisions
 
-Règles communes aux mini-jeux, appliquées par `server/minigames/shared/avatarPhysics.js`.
+Règles communes aux mini-jeux :
 
-- Vitesse maximale de 8 unités par seconde, avec accélération et freinage progressifs
-  (environ 0,3 s pour atteindre la pleine vitesse). Contrôle réduit en l'air.
-- Les avatars sont des **cylindres solides** (rayon 0,55, hauteur 1,8).
+- Accélération et freinage progressifs (environ 0,3 s pour atteindre la pleine vitesse).
+  Contrôle réduit en l'air.
+- Les avatars sont des **cylindres solides**.
 - Au contact, seul le joueur qui avance est bloqué ; il glisse tangentiellement autour de
   l'autre. **Aucune force n'est transmise** : un joueur ne pousse ni ne fait glisser un
   autre en le percutant.
 - Seule une action de mini-jeu (la poussée) déplace un autre joueur. L'élan d'un joueur
   poussé s'arrête au contact d'un tiers, sans lui être transmis.
 - Un joueur retombé sur la tête d'un autre glisse seul sur le côté.
-- Un joueur en train de tomber dans le vide ne gêne plus personne.
+
+Deux modules les appliquent, dans `server/minigames/shared/` :
+
+| Module | Usage | Avatar | Particularités |
+|--------|-------|--------|----------------|
+| `avatarPhysics.js` | Plateforme en vue plongeante | rayon 0,55, hauteur 1,8 ; 8 unités par seconde | Poussée ; un joueur en train de tomber dans le vide ne gêne plus personne |
+| `boxPhysics.js` | Obstacles (boîtes alignées sur les axes) | rayon 0,5, hauteur 1,9, ou 1,1 accroupi ; vitesse fixée par le mini-jeu | Contre le décor, l'avatar occupe un carré de 1 de côté ; se relever exige de la place au-dessus de la tête ; lancer de rayon pour les tirs |
 
 ### Classements et points
 
-- Barème fixe, attribué selon la position à la fin de chaque manche :
+- Barème fixe, attribué selon la position à la fin de chaque manche (mini-jeu à rotations :
+  selon la position au classement de l'épreuve, une seule fois) :
 
 | Position | 1er | 2e | 3e | 4e | 5e | 6e | 7e | 8e |
 |----------|-----|----|----|----|----|----|----|----|
@@ -210,6 +241,9 @@ Règles communes aux mini-jeux, appliquées par `server/minigames/shared/avatarP
 - **Égalité dans une manche** : le joueur qui a causé le plus d'éliminations pendant la
   manche passe devant. Si l'égalité persiste, les joueurs sont **ex æquo** (places 1, 1, 3)
   et reçoivent les points de leur place.
+- Classement d'un mini-jeu à rotations : performance cumulée, puis éliminations causées sur
+  l'ensemble des rotations, puis ex æquo. Ces éliminations comptent au classement du
+  tournoi.
 - **Classement du tournoi** : total des points, puis total des éliminations causées, puis
   ex æquo.
 - Un joueur absent d'une manche n'a ni place ni point.
@@ -238,17 +272,41 @@ puis documenté ici.
 | Identifiant | Nom | Module serveur | Module client | Condition de victoire |
 |-------------|-----|----------------|---------------|-----------------------|
 | `test-arena` | Arène de test (temporaire) | `server/minigames/TestArena.js` | `client-app/minigames/TestArena.js` | Rester le dernier sur la plateforme |
+| `hangar-escape` | Traversée sous Haute Surveillance | `server/minigames/HangarEscape.js` (+ `HangarMap.js`) | `client-app/minigames/HangarEscape.js` (+ `HangarView.js`) | Meilleure performance cumulée sur toutes les rotations |
 
 ### Contrat d'un mini-jeu
 
-- Serveur : `{ id, name, rules, durationMs, allowSimulateEnd, create(playerIds) }`.
-  `create` renvoie une manche exposant `getSetup()`, `setInput(playerId, input, live)`,
-  `removePlayer(playerId)`, `step(dt)` →
-  `{ events, eliminations: [{ playerId, by }] }` et `getState()`.
-  Enregistrement : liste `MINI_GAMES` de `server/minigames/GameManager.js`.
-- Client : `{ id, controlsHint, createScene(setup) }`. `createScene` renvoie
-  `{ group, update(delta, time), isOverGround(x, z) }`.
-  Enregistrement : table `MINI_GAMES` de `client-app/minigames/GameManager.js`.
+**Serveur** : `{ id, name, rules, durationMs, allowSimulateEnd, create(playerIds) }`.
+`create` renvoie une manche exposant `getSetup()`, `setInput(playerId, input, live)`,
+`removePlayer(playerId)`, `step(dt, { live, timeMs })` →
+`{ events, eliminations: [{ playerId, by }] }` et `getState()`.
+Enregistrement : liste `MINI_GAMES` de `server/minigames/GameManager.js`.
+
+Compléments facultatifs du module :
+
+- `prepMs` : préparation à la place du compte à rebours (simulation avec `live: false`,
+  `timeMs` négatif).
+- `roundUnit` : nom d'une manche à l'écran (« Manche » par défaut).
+- `createSeries(playerIds)`, à la place de `create` : suite de manches propre au mini-jeu.
+  La série expose `roundCount`, `nextRound(connectedIds)` → `{ playerIds, round }` ou
+  `null` quand elle est terminée, `recordRound(report)` et `getStats()` →
+  `[{ id, performance, kills, saved, bonus, gain }]`.
+
+Compléments facultatifs de la manche : `removePlayer` renvoie `false` quand le départ ne
+vaut pas élimination ; `isOver()` remplace la condition de fin par défaut ; `getReport()`
+fournit le bilan transmis à `recordRound`.
+
+**Client** : `{ id, controlsHint, createScene(setup), createView? }`. `createScene` renvoie
+`{ group, update(delta, time), isOverGround(x, z) }`, et au besoin `viewpoints` (cadrages
+de la caméra) et `setPrep(prep)`.
+Enregistrement : table `MINI_GAMES` de `client-app/minigames/GameManager.js`.
+
+`createView({ setup, selfId, effects, readLook })` est réservé aux mini-jeux en vue
+subjective. Il renvoie `{ group, role, controls, blindDuringPrep, controlsHint,
+pushState(state), update(delta, shown, fighters), driveCamera(camera, delta),
+handleEvent(event, fighter), isFollowable(player), describeHud(state, prep) }`. `controls`
+vaut `{ mouseAction, keyAction, canZoom, zoomSensitivity }` : ce qui déclenche `action`
+(clic gauche, touche `E`), le droit de zoomer et la sensibilité en zoom.
 
 ### Arène de test
 
@@ -259,6 +317,91 @@ puis documenté ici.
 - L'élimination est créditée au dernier pousseur pendant 4 s ; le crédit s'efface aussi
   après 1 s de rétablissement au sol.
 - L'hôte dispose du bouton « Simuler fin de manche ».
+
+### Traversée sous Haute Surveillance
+
+Mini-jeu à rotations en vue subjective. Les **Fuyards** traversent le hangar pour atteindre
+le sas ; les **Chasseurs** tirent depuis la baie vitrée.
+
+**Rotations des Chasseurs**
+
+- Le nombre N de joueurs connectés à la fin des règles fixe la formule : 1 Chasseur par
+  rotation si N ≤ 5, 2 si N ≥ 6. L'ordre de passage est tiré au sort et chacun passe
+  Chasseur au moins une fois. Si N = 7, le dernier duo est complété par tirage au sort, et
+  tout ce que fait le joueur désigné deux fois compte.
+- Seul : 2 rotations, sans adversaire simulé. D'abord en Fuyard sans Chasseur, puis en
+  Chasseur, tir libre jusqu'à la fin du temps.
+
+**Hangar** (`HangarMap.js`, envoyé au client : les obstacles affichés sont ceux des
+collisions et des tirs)
+
+- 28 de large, 60 de long, 14 de haut. Caisses, murets, piliers de réacteurs, contreforts
+  et deux conduits où l'on n'entre qu'accroupi.
+- Poste de tir derrière la baie vitrée, plancher à la hauteur 6,3 : les Chasseurs ne peuvent
+  pas le quitter.
+- Sas de sortie au pied du mur, sous la baie (6 de large). Un Fuyard est sauvé dès que son
+  centre y entre, sous la hauteur 2,2.
+- Départ des Fuyards à l'opposé, derrière une barrière pendant la préparation.
+
+**Déroulement d'une rotation**
+
+- Préparation de 5 s. Les Fuyards voient leur rôle et se déplacent, sautent et
+  s'accroupissent dans la zone de départ. Les Chasseurs sont **aveuglés** (écran opaque :
+  rôle, `Rotation k/N`, décompte) et le serveur ignore leurs déplacements, visée, zoom et
+  tirs. La vue leur est rendue au `GO`.
+- Action de 60 s au plus. La rotation s'arrête dès que tous les Fuyards sont sauvés ou
+  éliminés. Un Fuyard encore en jeu à la fin du temps ne marque rien.
+- Bouton « Simuler fin de manche » disponible pour l'hôte.
+
+**Commandes**
+
+- Cliquer capture la souris (ce clic ne déclenche aucune action), `Échap` la libère.
+  `ZQSD` ou flèches pour bouger, `Espace` pour sauter.
+- Fuyards : 6 unités par seconde, 3 accroupi. `E` **maintenu** pour s'accroupir (le clic
+  gauche n'accroupit pas).
+- Chasseurs : 4 unités par seconde. Clic gauche : tir. Clic droit : active ou coupe le zoom
+  (champ de 70° à 20°, sensibilité réduite). Perdre la capture de la souris coupe le zoom.
+- La souris reste capturée d'une rotation à l'autre pour les joueurs encore en jeu à la fin ;
+  elle est libérée pour les joueurs éliminés ou sauvés, et au classement final.
+
+**Tir et laser**
+
+- Tir instantané, recharge de 1,5 s ; un clic pendant la recharge est ignoré. Il touche le
+  Fuyard le plus proche situé devant le premier obstacle, et un seul. Hitbox : cylindre de
+  rayon 0,5, haut de 1,9 debout et de 1,1 accroupi.
+- Compensation du retard : le serveur juge le tir sur les positions à la date `viewTime`
+  affichée chez le tireur, en remontant de 400 ms au plus.
+- Laser rouge **uniquement en zoom** (tirer sans zoom reste permis). Il s'arrête sur le
+  décor. Les autres joueurs et les spectateurs le voient ; son auteur ne voit pas le sien.
+
+**Affichage**
+
+- Son propre avatar est masqué. Les Chasseurs en jeu ne voient ni pseudo ni repère au sol.
+  Entre Fuyards en jeu, le décor cache les pseudos.
+- Un Fuyard éliminé ou sauvé passe en spectateur : vue d'ensemble, puis suivi des Fuyards
+  encore en jeu (clic ou `E`). La caméra plongeante revient pour les autres mini-jeux.
+
+**Déconnexions**
+
+- Un Fuyard déconnecté en cours de rotation est éliminé ; aucun Chasseur n'en est crédité.
+- Un Chasseur qui se déconnecte a passé son tour et garde ses points. S'il n'en reste aucun,
+  la rotation s'arrête et les Fuyards encore en jeu sont sauvés (+3), sans bonus.
+- Un tour dont tous les Chasseurs prévus sont absents est sauté. Un joueur connecté qui n'a
+  pas été Chasseur et n'a plus de tour prévu (absent au début du mini-jeu ou à son tour) en
+  reçoit un à la fin ; le total `Rotation k/N` augmente alors.
+- Un joueur revenu reprend à la rotation suivante et conserve sa performance.
+
+**Points**
+
+| Performance | Points |
+|-------------|--------|
+| Fuyard sauvé | +3 |
+| Élimination en tant que Chasseur | +2 |
+| Premier Fuyard au sas dans la rotation (tous en cas d'arrivée au même pas) | +1 |
+
+Après la dernière rotation, le classement de l'épreuve (performance, puis éliminations
+causées, puis ex æquo ; tous premiers si personne n'a marqué) distribue le barème officiel.
+Tout joueur encore dans le salon ayant disputé au moins une rotation est classé.
 
 ## 6. Registre des événements Socket.io
 
@@ -280,7 +423,18 @@ Pour `room:create`, `room:join` et `room:rejoin`, la réussite renvoie
 | `tournament:ready` | C → S | aucune | Se déclarer prêt (écran des règles uniquement) |
 | `tournament:replay` | C → S | aucune | Revenir au lobby depuis le podium (hôte) |
 | `game:simulateEnd` | C → S | aucune | Terminer la manche en cours (hôte) |
-| `game:input` | C → S | `{ x, z, jump, action }` | Entrées du joueur, sans accusé, envoyées à chaque changement. `x`, `z` entre -1 et 1 (`z` positif vers la caméra), `jump` et `action` booléens |
+| `game:input` | C → S | `{ x, z, jump, action, zoom?, yaw?, pitch?, viewTime? }` | Entrées du joueur, sans accusé, envoyées à chaque changement |
+
+Champs de `game:input` :
+
+- `x`, `z` : entre -1 et 1. En vue plongeante, `z` est positif vers la caméra ; en vue
+  subjective, ils sont relatifs au regard (`x` vers la droite, `z` vers l'arrière).
+- `jump`, `action` : booléens. `action` vaut poussée, accroupissement ou tir selon le
+  mini-jeu et le rôle.
+- Vue subjective seulement : `zoom` (booléen), `yaw` et `pitch` (radians ; lacet 0 vers la
+  baie, ramené dans [-π, π[ ; tangage positif vers le haut, borné à ±1,5), `viewTime` (date
+  de la manche affichée, en millisecondes, absente tant qu'aucun état n'est affiché). Le
+  seul mouvement du regard est envoyé au plus 30 fois par seconde.
 
 Limite de débit par connexion : 20 requêtes en rafale puis 10 par seconde ; 90 `game:input`
 par seconde.
@@ -294,23 +448,48 @@ par seconde.
 | `tournament:phase` | S → C | voir ci-dessous | Changement de phase |
 | `tournament:readyState` | S → C | `{ readyIds, playerCount, remainingMs }` : joueurs connectés prêts, nombre de joueurs connectés, attente restante | Pendant les règles, à chaque confirmation, départ, déconnexion ou reconnexion |
 | `tournament:countdown` | S → C | `{ value }` : 3, 2, 1, puis 0 pour GO | Compte à rebours |
-| `game:state` | S → C | `{ tick, timeMs, timeLeftMs, players: [{ id, x, y, z, ry, alive, grounded, cooldown }] }` | État de la manche, jusqu'à 30 fois par seconde |
-| `game:event` | S → C | `{ type: 'jump', playerId }`, `{ type: 'push', playerId, hits }` ou `{ type: 'eliminated', playerId, by }` (`by` peut valoir `null`) | Événement ponctuel (effets, sons) |
+| `game:state` | S → C | `{ tick, timeMs, timeLeftMs, players: [{ id, x, y, z, ry, alive, grounded, cooldown }] }` (champs en plus selon le mini-jeu) | État de la manche, jusqu'à 30 fois par seconde, préparation comprise |
+| `game:event` | S → C | `{ type, playerId, ... }`, voir ci-dessous | Événement ponctuel (effets, sons) |
 
-`cooldown` vaut de 0 (poussée prête) à 1 ; `hits` liste les identifiants touchés.
+`x`, `y`, `z` désignent les pieds de l'avatar et `ry` son orientation (0 vers les `z`
+positifs). `cooldown` vaut de 0 (poussée ou tir prêt) à 1. `timeMs` est négatif pendant une
+préparation.
+
+Champs de joueur ajoutés par `hangar-escape` : `pitch`, `crouched`, `escaped`, `zoom`,
+`beam` (longueur du laser, 0 sans laser). `alive` vaut `false` dès que le joueur n'est plus
+en jeu (éliminé, sauvé ou parti).
+
+| `type` | Données en plus | Mini-jeu |
+|--------|-----------------|----------|
+| `jump` | aucune | tous |
+| `eliminated` | `by` (peut valoir `null`) | tous |
+| `push` | `hits` : identifiants touchés | `test-arena` |
+| `shot` | `from: { x, y, z }`, `to: { x, y, z }`, `hit` (identifiant ou `null`) | `hangar-escape` |
+| `escaped` | aucune | `hangar-escape` |
 
 Données de `tournament:phase` :
 
 | `phase` | Champs |
 |---------|--------|
 | `lobby` | aucun autre |
-| `rules`, `countdown`, `playing`, `scores`, `podium` | `durationMs`, `remainingMs`, `round: { gameNumber, gameCount, roundNumber, roundsPerGame }`, `game: { id, name, rules }` |
+| `rules`, `countdown`, `playing`, `scores`, `podium` | `durationMs`, `remainingMs`, `round: { gameNumber, gameCount, roundNumber, roundsPerGame, unit, isLast }`, `game: { id, name, rules }` |
 | `rules` en plus | `ready: { readyIds, playerCount }` (`durationMs` reste à 10 000 même si l'attente est raccourcie) |
 | `countdown`, `playing` en plus | `setup` (propre au mini-jeu), `state` (comme `game:state`), `canSimulateEnd` |
 | `scores` en plus | `results: [{ id, name, color, rank, points, eliminations, survived }]` (`rank` vaut `null` pour un absent), `standings` |
+| `scores` d'un mini-jeu à rotations | `interim` (booléen), `results: [{ id, name, color, rank, points, eliminations, saved, bonus, performance, gain }]` (cumuls sur le mini-jeu, `gain` : performance de la dernière rotation ; `points` vaut 0 si `interim`), `standings` |
 | `podium` en plus | `standings` |
 
 `standings` : `[{ id, name, color, score, eliminations, rank }]`.
+
+`round.unit` vaut « Manche » ou « Rotation ». `roundsPerGame` vaut 2, ou le nombre de
+rotations (`null` sur l'écran des règles d'un mini-jeu à rotations, où il n'est pas encore
+connu). `isLast` signale que la manche clôt le tournoi (mini-jeu à rotations : vrai
+seulement sur son tableau final). Avec une préparation, la phase `countdown` dure `prepMs`
+(5 000 pour `hangar-escape`).
+
+`setup` de `hangar-escape` : `{ map, sniperIds, eye: { standing, crouched } }`, où `map`
+vaut `{ halfWidth, halfLength, height, booth, window, volume, sniperArea, exit, startZone,
+boxes: [{ kind, x0, x1, y0, y1, z0, z1 }] }`.
 
 ## 7. Commandes Claude Code
 

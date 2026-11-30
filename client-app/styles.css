@@ -174,6 +174,11 @@ button.danger {
   width: min(52rem, 100%);
 }
 
+/* Tableau d'un mini-jeu à rotations, plus large. */
+.panel.wide.extended {
+  width: min(66rem, 100%);
+}
+
 .panel > * {
   flex-shrink: 0;
 }
@@ -553,6 +558,14 @@ tr.self {
   opacity: 0.5;
 }
 
+.hud-players li.saved em {
+  color: #3dffb0;
+}
+
+.hud-players li.hunter em {
+  color: var(--danger);
+}
+
 .hud-players em {
   color: var(--muted);
   font-size: 0.75em;
@@ -584,6 +597,141 @@ tr.self {
 
 .spectator small {
   color: var(--muted);
+}
+
+.spectator.saved {
+  background: rgba(4, 38, 26, 0.85);
+  border-color: #3dffb0;
+}
+
+.spectator.saved strong {
+  color: #3dffb0;
+}
+
+.hud-line {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.role {
+  padding: 0 0.6em;
+  border: 1px solid var(--cyan);
+  color: var(--cyan);
+  letter-spacing: 0.15em;
+}
+
+.role.sniper {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* Écran des Chasseurs pendant la préparation : la scène est entièrement masquée. */
+.blind {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, #1c0a14, #05030a 70%);
+}
+
+/* Lunette de visée : seul le centre de l'écran reste visible. */
+.vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at center,
+    transparent 0 36vh,
+    rgba(255, 31, 61, 0.55) calc(36vh + 1px),
+    rgba(0, 0, 0, 0.82) calc(36vh + 3px),
+    rgba(0, 0, 0, 0.97) 52vh
+  );
+}
+
+.vignette::before,
+.vignette::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 72vh;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.5) 0 46%,
+    transparent 46% 54%,
+    rgba(255, 255, 255, 0.5) 54%
+  );
+  transform: translate(-50%, -50%);
+}
+
+.vignette::after {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 4px #000;
+  transform: translate(-50%, -50%);
+}
+
+.crosshair.sniper {
+  width: 1.8rem;
+  height: 1.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  background: radial-gradient(circle, var(--danger) 0 2px, transparent 3px);
+}
+
+/* Annonce du rôle, sous le compte à rebours. Pas un .panel : un clic dessus doit
+   capturer la souris. */
+.briefing {
+  position: absolute;
+  top: 62%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  width: min(42rem, calc(100% - 2rem));
+  padding: 0.7rem 1.5rem;
+  background: var(--panel);
+  border-top: 3px solid var(--cyan);
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+.briefing strong {
+  color: var(--cyan);
+  font-size: 2.8rem;
+  line-height: 1.1;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+}
+
+.briefing.sniper {
+  border-color: var(--danger);
+}
+
+.briefing.sniper strong {
+  color: var(--danger);
+}
+
+.lock-hint {
+  position: absolute;
+  bottom: 6.5rem;
+  left: 50%;
+  padding: 0.6em 1.4em;
+  background: var(--panel);
+  border: 1px solid var(--cyan);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  animation: breathe 1.6s ease-in-out infinite;
 }
 
 .hud-bottom {

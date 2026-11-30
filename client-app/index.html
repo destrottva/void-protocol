@@ -60,7 +60,7 @@
         <ul id="lobby-players" class="player-grid"></ul>
         <fieldset id="lobby-settings" class="settings">
           <label>Joueurs maximum <select id="max-players"></select></label>
-          <label>Tournoi (2 manches chacun) <select id="game-count"></select></label>
+          <label>Longueur du tournoi <select id="game-count"></select></label>
         </fieldset>
         <button type="button" id="btn-start" class="primary">Lancer la partie</button>
         <p id="lobby-waiting" class="waiting">En attente du lancement par l’hôte…</p>
@@ -81,21 +81,34 @@
     </section>
 
     <section id="screen-game" class="hud" hidden>
+      <!-- Placés en premier : le reste de l'affichage se dessine par-dessus. -->
+      <div id="hud-blind" class="blind" hidden></div>
+      <div id="hud-zoom" class="vignette" hidden></div>
+      <div id="hud-crosshair" class="crosshair" hidden></div>
       <div class="hud-top">
         <span id="hud-round" class="label"></span>
         <strong id="hud-game"></strong>
         <div id="hud-timer" class="timer"></div>
-        <span id="hud-alive"></span>
+        <div class="hud-line">
+          <strong id="hud-role" class="role" hidden></strong>
+          <span id="hud-alive"></span>
+        </div>
       </div>
       <ul id="hud-players" class="hud-players"></ul>
       <div id="hud-spectator" class="spectator" hidden>
-        <strong>SPECTATEUR</strong>
+        <strong id="hud-spectator-title">SPECTATEUR</strong>
         <span id="hud-view"></span>
         <small>E / clic : changer de vue</small>
       </div>
+      <div id="hud-briefing" class="briefing" hidden>
+        <strong id="briefing-title"></strong>
+        <span id="briefing-round" class="label"></span>
+        <p id="briefing-mission"></p>
+      </div>
+      <div id="hud-lock" class="lock-hint" hidden>Cliquez pour prendre le contrôle</div>
       <div class="hud-bottom">
         <div id="hud-action" class="cooldown">
-          <span>Poussée</span>
+          <span id="hud-action-label">Poussée</span>
           <div class="progress"><div id="hud-cooldown"></div></div>
         </div>
         <p id="hud-controls"></p>
@@ -104,12 +117,12 @@
     </section>
 
     <section id="screen-scores" class="screen dimmed" hidden>
-      <div class="panel wide">
+      <div id="scores-panel" class="panel wide">
         <span id="scores-round" class="label"></span>
-        <h2>Tableau des scores</h2>
+        <h2 id="scores-title">Tableau des scores</h2>
         <table>
           <thead>
-            <tr><th>Général</th><th>Pilote</th><th>Manche</th><th>Éliminations</th><th>Points</th><th>Total</th></tr>
+            <tr id="scores-head"></tr>
           </thead>
           <tbody id="scores-body"></tbody>
         </table>

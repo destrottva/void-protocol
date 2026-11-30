@@ -13,6 +13,15 @@ const UNREACHABLE_MS = 90_000;
 
 const SCREENS = ['home', 'menu', 'lobby', 'rules', 'game', 'scores', 'podium'];
 const TOURNAMENT_SCREENS = new Set(['rules', 'game', 'scores']);
+// Libellés des états d'un joueur pendant une manche.
+const STATUS_LABELS = Object.freeze({
+  alive: 'en vie',
+  running: 'en jeu',
+  hunter: 'chasseur',
+  saved: 'sauvé',
+  out: 'éliminé',
+  absent: 'en attente',
+});
 
 const $ = (id) => document.getElementById(id);
 
@@ -48,8 +57,106 @@ function formatTime(milliseconds) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-function roundLabel({ gameNumber, gameCount, roundNumber, roundsPerGame }) {
-  return `Mini-jeu ${gameNumber}/${gameCount} · Manche ${roundNumber}/${roundsPerGame}`;
+// roundsPerGame vaut null tant que le nombre de rotations d'un mini-jeu n'est pas connu.
+function roundLabel({ gameNumber, gameCount, roundNumber, roundsPerGame, unit }) {
+  const game = `Mini-jeu ${gameNumber}/${gameCount}`;
+  return roundsPerGame === null ? game : `${game} · ${unit} ${roundNumber}/${roundsPerGame}`;
+}
+
+// Tableau d'une manche classique : les lignes suivent le classement général.
+function classicTable(payload, selfId) {
+  const results = new Map(payload.results.map((result) => [result.id, result]));
+  return {
+    title: 'Tableau des scores',
+    columns: ['Général', 'Pilote', 'Manche', 'Éliminations', 'Points', 'Total'],
+    rows: payload.standings.map((entry) => {
+      const result = results.get(entry.id);
+      return tableRow(
+        [
+          ordinal(entry.rank),
+          playerTag(entry, selfId),
+          result?.rank ? ordinal(result.rank) : 'absent',
+          String(result?.eliminations ?? 0),
+          element('span', 'gain', `+${result?.points ?? 0}`),
+          element('strong', '', String(entry.score)),
+        ],
+        entry.id === selfId,
+      );
+    }),
+  };
+}
+
+// Entre deux rotations : cumul provisoire des performances, sans points officiels.
+function interimTable(payload, selfId) {
+  return {
+    title: 'Classement provisoire',
+    columns: [
+      'Place',
+      'Pilote',
+      'Évasions',
+      'Éliminations',
+      'Bonus',
+      payload.round.unit,
+      'Performance',
+    ],
+    rows: payload.results.map((result) =>
+      tableRow(
+        [
+          result.rank ? ordinal(result.rank) : 'absent',
+          playerTag(result, selfId),
+          String(result.saved),
+          String(result.eliminations),
+          String(result.bonus),
+          element('span', 'gain', `+${result.gain}`),
+          element('strong', '', String(result.performance)),
+        ],
+        result.id === selfId,
+      ),
+    ),
+  };
+}
+
+// Après la dernière rotation : classement de l'épreuve et points officiels.
+function performanceTable(payload, selfId) {
+  const results = new Map(payload.results.map((result) => [result.id, result]));
+  return {
+    title: 'Classement de l’épreuve',
+    columns: [
+      'Général',
+      'Pilote',
+      'Épreuve',
+      'Évasions',
+      'Éliminations',
+      'Bonus',
+      'Performance',
+      'Points',
+      'Total',
+    ],
+    rows: payload.standings.map((entry) => {
+      const result = results.get(entry.id);
+      return tableRow(
+        [
+          ordinal(entry.rank),
+          playerTag(entry, selfId),
+          result?.rank ? ordinal(result.rank) : 'absent',
+          String(result?.saved ?? 0),
+          String(result?.eliminations ?? 0),
+          String(result?.bonus ?? 0),
+          String(result?.performance ?? 0),
+          element('span', 'gain', `+${result?.points ?? 0}`),
+          element('strong', '', String(entry.score)),
+        ],
+        entry.id === selfId,
+      );
+    }),
+  };
+}
+
+function nextStepLabel({ interim, round }) {
+  if (interim) return `${round.unit} suivante dans`;
+  if (round.isLast) return 'Podium dans';
+  // interim n'est transmis que par les mini-jeux à rotations.
+  return interim === false ? 'Mini-jeu suivant dans' : 'Manche suivante dans';
 }
 
 export function createUI(handlers) {
@@ -58,6 +165,8 @@ export function createUI(handlers) {
   let countdownTimeout = null;
   let leaveTimeout = null;
   let hudSignature = '';
+  // Avancement de la manche affichée, rappelé par le briefing.
+  let hudRound = null;
   let isHost = false;
   let canSimulateEnd = false;
   let currentPhase = '';
@@ -235,6 +344,18 @@ export function createUI(handlers) {
     setReadyButton(readyIds.includes(selfId));
   }
 
+  // Rôle annoncé pendant une préparation ; blind masque aussi la scène.
+  function renderBriefing(briefing) {
+    $('hud-blind').hidden = !briefing?.blind;
+    $('hud-briefing').hidden = !briefing;
+    if (!briefing) return;
+    $('hud-briefing').className = `briefing ${briefing.role}`;
+    $('briefing-title').textContent = briefing.title;
+    $('briefing-round').textContent =
+      `${hudRound.unit} ${hudRound.roundNumber}/${hudRound.roundsPerGame}`;
+    $('briefing-mission').textContent = briefing.mission;
+  }
+
   const api = {
     showScreen(name) {
       for (const screen of SCREENS) $(`screen-${screen}`).hidden = screen !== name;
@@ -320,6 +441,7 @@ export function createUI(handlers) {
       currentPhase = payload.phase;
       canSimulateEnd = payload.canSimulateEnd;
       hudSignature = '';
+      hudRound = payload.round;
       $('hud-round').textContent = roundLabel(payload.round);
       $('hud-game').textContent = payload.game.name;
       $('hud-controls').textContent = controlsHint;
@@ -327,13 +449,46 @@ export function createUI(handlers) {
       updateHostControls();
     },
 
-    updateHud({ timeLeftMs, aliveCount, cooldown, spectating, followedName, players }) {
+    // Les champs propres au mini-jeu viennent de describeHud (minigames/GameManager.js).
+    updateHud({
+      timeLeftMs,
+      counter,
+      action,
+      role,
+      spectating,
+      spectatorTitle,
+      followedName,
+      immersed,
+      locked,
+      crosshair,
+      zoomed,
+      briefing,
+      players,
+    }) {
       $('hud-timer').textContent = formatTime(timeLeftMs);
-      $('hud-alive').textContent = `En vie : ${aliveCount}`;
-      $('hud-cooldown').style.width = `${(1 - cooldown) * 100}%`;
-      $('hud-action').hidden = spectating;
+      $('hud-alive').textContent = counter;
+      $('hud-role').hidden = !role;
+      if (role) {
+        $('hud-role').textContent = role.title;
+        $('hud-role').className = `role ${role.id}`;
+      }
+      $('hud-action').hidden = spectating || !action;
+      if (action) {
+        $('hud-action-label').textContent = action.label;
+        $('hud-cooldown').style.width = `${(1 - action.cooldown) * 100}%`;
+      }
       $('hud-spectator').hidden = !spectating;
+      $('hud-spectator-title').textContent = spectatorTitle;
+      $('hud-spectator').classList.toggle(
+        'saved',
+        players.some((player) => player.isSelf && player.status === 'saved'),
+      );
       $('hud-view').textContent = followedName ? `Vue : ${followedName}` : 'Vue d’ensemble';
+      $('hud-crosshair').hidden = !crosshair;
+      if (crosshair) $('hud-crosshair').className = `crosshair ${crosshair}`;
+      $('hud-zoom').hidden = !zoomed;
+      $('hud-lock').hidden = !(immersed && !locked);
+      renderBriefing(briefing);
 
       // La liste n'est reconstruite que si son contenu change.
       const signature = JSON.stringify(
@@ -344,10 +499,9 @@ export function createUI(handlers) {
       $('hud-players').replaceChildren(
         ...players.map((player) => {
           const item = element('li', `${player.status}${player.isSelf ? ' self' : ''}`);
-          const labels = { alive: 'en vie', out: 'éliminé', absent: 'en attente' };
           item.append(
             playerTag(player, null),
-            element('em', '', player.connected ? labels[player.status] : 'déconnecté'),
+            element('em', '', player.connected ? STATUS_LABELS[player.status] : 'déconnecté'),
             element('strong', '', `${player.score}`),
           );
           return item;
@@ -376,34 +530,19 @@ export function createUI(handlers) {
       currentPhase = 'scores';
       $('scores-round').textContent = `${roundLabel(payload.round)} — ${payload.game.name}`;
 
-      const totals = new Map(payload.standings.map((entry) => [entry.id, entry]));
-      // Les lignes suivent le classement général.
-      const results = new Map(payload.results.map((result) => [result.id, result]));
-      $('scores-body').replaceChildren(
-        ...payload.standings.map((entry) => {
-          const result = results.get(entry.id);
-          return tableRow(
-            [
-              ordinal(entry.rank),
-              playerTag(entry, selfId),
-              result?.rank ? ordinal(result.rank) : 'absent',
-              String(result?.eliminations ?? 0),
-              element('span', 'gain', `+${result?.points ?? 0}`),
-              element('strong', '', String(totals.get(entry.id).score)),
-            ],
-            entry.id === selfId,
-          );
-        }),
-      );
+      let build = classicTable;
+      if (payload.interim === true) build = interimTable;
+      else if (payload.interim === false) build = performanceTable;
+      const { title, columns, rows } = build(payload, selfId);
+
+      $('scores-title').textContent = title;
+      $('scores-panel').classList.toggle('extended', payload.interim !== undefined);
+      $('scores-head').replaceChildren(...columns.map((column) => element('th', '', column)));
+      $('scores-body').replaceChildren(...rows);
       api.showScreen('scores');
-      const isLast =
-        payload.round.gameNumber === payload.round.gameCount &&
-        payload.round.roundNumber === payload.round.roundsPerGame;
+      const next = nextStepLabel(payload);
       startPhaseTimer(payload, (remaining) => {
-        const seconds = Math.ceil(remaining / 1000);
-        $('scores-next').textContent = isLast
-          ? `Podium dans ${seconds} s`
-          : `Manche suivante dans ${seconds} s`;
+        $('scores-next').textContent = `${next} ${Math.ceil(remaining / 1000)} s`;
       });
     },
 

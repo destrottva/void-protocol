@@ -78,6 +78,33 @@ export function createAudio() {
       tone({ from: 520, to: 45, duration: 0.7, type: 'sawtooth', volume: 0.4 * v });
       noise({ from: 900, to: 90, duration: 0.6, volume: 0.6 * v });
     },
+    // Tir plasma : claquement aigu qui chute, doublé d'un souffle.
+    plasma: (v) => {
+      tone({ from: 2400, to: 90, duration: 0.32, type: 'sawtooth', volume: 0.34 * v });
+      tone({ from: 1300, to: 180, duration: 0.22, type: 'square', volume: 0.16 * v });
+      noise({ from: 5200, to: 700, duration: 0.2, volume: 0.45 * v });
+    },
+    reload: (v) => {
+      tone({ from: 620, to: 930, duration: 0.09, type: 'triangle', volume: 0.35 * v });
+      tone({ from: 1240, duration: 0.1, type: 'triangle', volume: 0.3 * v, delay: 0.09 });
+    },
+    saved: (v) => {
+      [660, 880, 1175, 1760].forEach((frequency, index) => {
+        tone({ from: frequency, duration: 0.24, type: 'sine', volume: 0.42 * v, delay: index * 0.07 });
+      });
+    },
+    zoom: (v) => tone({ from: 380, to: 1100, duration: 0.12, type: 'sine', volume: 0.3 * v }),
+    // Annonce du rôle au début d'une rotation.
+    hunter: (v) => {
+      [196, 147, 196].forEach((frequency, index) => {
+        tone({ from: frequency, duration: 0.26, type: 'sawtooth', volume: 0.35 * v, delay: index * 0.2 });
+      });
+    },
+    fugitive: (v) => {
+      [392, 587, 784].forEach((frequency, index) => {
+        tone({ from: frequency, duration: 0.18, type: 'triangle', volume: 0.45 * v, delay: index * 0.12 });
+      });
+    },
     roundWin: (v) => {
       [523, 659, 784].forEach((frequency, index) => {
         tone({ from: frequency, duration: 0.2, type: 'triangle', volume: 0.5 * v, delay: index * 0.1 });

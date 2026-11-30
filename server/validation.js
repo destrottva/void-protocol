@@ -13,6 +13,8 @@ import {
 
 const ROOM_CODE_PATTERN = new RegExp(`^[A-Z]{${ROOM_CODE_LENGTH}}$`);
 const IDENTIFIER_PATTERN = /^[0-9a-f-]{36}$/;
+// Tangage maximal du regard, en radians.
+const MAX_PITCH = 1.5;
 
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -76,11 +78,34 @@ export function parseSettings(payload) {
   return Object.keys(settings).length > 0 ? settings : null;
 }
 
+function isOptionalNumber(value) {
+  return value === undefined || Number.isFinite(value);
+}
+
+// Ramène un angle dans [-π, π[.
+function wrapAngle(angle) {
+  const turn = Math.PI * 2;
+  return ((((angle + Math.PI) % turn) + turn) % turn) - Math.PI;
+}
+
+// Les champs de visée (zoom, yaw, pitch, viewTime) sont facultatifs : seuls les mini-jeux
+// en vue subjective les envoient. Absents, ils valent false ou null (« inchangé »).
 export function parseInput(payload) {
   if (!isPlainObject(payload)) return null;
-  const { x, z, jump, action } = payload;
+  const { x, z, jump, action, zoom = false, yaw, pitch, viewTime } = payload;
   if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
   if (typeof jump !== 'boolean' || typeof action !== 'boolean') return null;
-  const clamp = (value) => Math.max(-1, Math.min(1, value));
-  return { x: clamp(x), z: clamp(z), jump, action };
+  if (typeof zoom !== 'boolean') return null;
+  if (![yaw, pitch, viewTime].every(isOptionalNumber)) return null;
+  const clamp = (value, limit = 1) => Math.max(-limit, Math.min(limit, value));
+  return {
+    x: clamp(x),
+    z: clamp(z),
+    jump,
+    action,
+    zoom,
+    yaw: yaw === undefined ? null : wrapAngle(yaw),
+    pitch: pitch === undefined ? null : clamp(pitch, MAX_PITCH),
+    viewTime: viewTime ?? null,
+  };
 }

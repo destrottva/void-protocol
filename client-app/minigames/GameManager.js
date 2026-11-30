@@ -2,16 +2,25 @@
 // et interpole les états reçus du serveur.
 //
 // Contrat d'un module de mini-jeu :
-//   { id, controlsHint, createScene(setup) -> { group, update(delta, time), isOverGround(x, z) } }
+//   { id, controlsHint, createScene(setup), createView? }
+// createScene renvoie { group, update(delta, time), isOverGround(x, z) }, et au besoin
+// viewpoints (cadrages de la caméra) et setPrep(prep).
+//
+// createView est réservé aux mini-jeux en vue subjective. Il reçoit
+// { setup, selfId, effects, readLook } et renvoie :
+//   { group, role, controls, blindDuringPrep, controlsHint,
+//     pushState(state), update(delta, shown, fighters), driveCamera(camera, delta),
+//     handleEvent(event, fighter), isFollowable(player), describeHud(state, prep) }
 
 import { createSnapshotBuffer } from '../core/snapshots.js';
 import { createAvatar } from '../engine/avatar.js';
 import { disposeObject } from '../engine/dispose.js';
 import { createEffects } from '../engine/effects.js';
 import * as THREE from '../engine/three.js';
+import hangarEscape from './HangarEscape.js';
 import testArena from './TestArena.js';
 
-const MINI_GAMES = new Map([testArena].map((game) => [game.id, game]));
+const MINI_GAMES = new Map([testArena, hangarEscape].map((game) => [game.id, game]));
 
 // Vitesses de lissage (par seconde) de l'orientation et de l'allure de marche.
 const TURN_RATE = 14;
@@ -24,12 +33,37 @@ function lerpAngle(from, to, alpha) {
 
 const smoothing = (rate, delta) => 1 - Math.exp(-rate * delta);
 
-export function createGameManager(stage) {
+// HUD d'un mini-jeu en vue plongeante.
+function describeClassicHud(state, selfId) {
+  const self = state.players.find((player) => player.id === selfId);
+  return {
+    counter: `En vie : ${state.players.filter((player) => player.alive).length}`,
+    statusOf(player) {
+      if (!player) return 'absent';
+      return player.alive ? 'alive' : 'out';
+    },
+    action: { label: 'Poussée', cooldown: self?.cooldown ?? 0 },
+    role: null,
+    spectatorTitle: 'SPECTATEUR',
+    immersed: false,
+    crosshair: null,
+    zoomed: false,
+    briefing: null,
+  };
+}
+
+// readLook() : regard du joueur en vue subjective.
+export function createGameManager(stage, { readLook }) {
   const effects = createEffects(stage.world);
   const fighters = new Map();
+  // États interpolés de l'image affichée, par joueur.
+  const shown = new Map();
   const snapshots = createSnapshotBuffer();
   let scene = null;
   let module = null;
+  let view = null;
+  let selfId = null;
+  let viewTime = null;
   let time = 0;
 
   stage.setTargetLocator((playerId) => fighters.get(playerId)?.avatar.root.position ?? null);
@@ -38,14 +72,20 @@ export function createGameManager(stage) {
     effects.clear();
     for (const { avatar } of fighters.values()) avatar.dispose();
     fighters.clear();
+    shown.clear();
+    if (view) disposeObject(view.group);
     if (scene) disposeObject(scene.group);
+    stage.setViewDriver(null);
+    stage.setViewpoints(null);
     scene = null;
     module = null;
+    view = null;
+    viewTime = null;
     snapshots.clear();
   }
 
   // Place un avatar entre les deux états encadrant l'image affichée.
-  function moveFighter(fighter, from, to, alpha, delta) {
+  function moveFighter(playerId, fighter, from, to, alpha, delta) {
     const { avatar } = fighter;
     const { position } = avatar.root;
     // Seul le mouvement horizontal est prolongé au-delà du dernier état.
@@ -54,6 +94,8 @@ export function createGameManager(stage) {
     const y = THREE.MathUtils.lerp(from.y, to.y, bounded);
     const z = THREE.MathUtils.lerp(from.z, to.z, alpha);
     const heading = lerpAngle(from.ry, to.ry, bounded);
+    // Les valeurs qui ne s'interpolent pas viennent de l'état le plus proche.
+    const nearest = bounded < 0.5 ? from : to;
 
     let speed = 0;
     if (fighter.facing === null) {
@@ -66,20 +108,40 @@ export function createGameManager(stage) {
 
     avatar.setTransform(x, y, z, fighter.facing);
     const overGround = y > -0.1 && scene.isOverGround(x, z);
-    avatar.animate(delta, fighter.speed, to.grounded, overGround, time);
+    avatar.animate(delta, fighter.speed, to.grounded, overGround, time, nearest.crouched);
+    shown.set(playerId, {
+      ...nearest,
+      x,
+      y,
+      z,
+      ry: heading,
+      pitch: THREE.MathUtils.lerp(from.pitch ?? 0, to.pitch ?? 0, bounded),
+    });
   }
 
   return {
-    get controlsHint() {
-      return module?.controlsHint ?? '';
+    // null pour un mini-jeu en vue plongeante.
+    get view() {
+      return view;
     },
 
-    load({ gameId, setup, players, selfId }) {
+    // Date de la manche affichée à l'écran, ou null.
+    get viewTime() {
+      return viewTime;
+    },
+
+    get controlsHint() {
+      return view?.controlsHint ?? module?.controlsHint ?? '';
+    },
+
+    load({ gameId, setup, players, selfId: playerId }) {
       unload();
+      selfId = playerId;
       module = MINI_GAMES.get(gameId);
       if (!module) throw new Error(`Mini-jeu inconnu côté client : ${gameId}`);
       scene = module.createScene(setup);
       stage.world.add(scene.group);
+      stage.setViewpoints(scene.viewpoints ?? null);
 
       for (const player of players) {
         const avatar = createAvatar({
@@ -98,11 +160,22 @@ export function createGameManager(stage) {
           speed: 0,
         });
       }
+
+      view = module.createView?.({ setup, selfId, effects, readLook }) ?? null;
+      if (view) {
+        stage.world.add(view.group);
+        stage.setViewDriver(view.driveCamera);
+      }
+    },
+
+    setPrep(prep) {
+      scene?.setPrep?.(prep);
     },
 
     pushState(state) {
       if (!scene) return;
       snapshots.push(state, performance.now());
+      view?.pushState(state);
 
       for (const player of state.players) {
         const fighter = fighters.get(player.id);
@@ -114,6 +187,7 @@ export function createGameManager(stage) {
 
     handleEvent(event) {
       const fighter = fighters.get(event.playerId);
+      view?.handleEvent(event, fighter);
       if (!fighter) return;
       const { position } = fighter.avatar.root;
       if (event.type === 'push') {
@@ -122,6 +196,16 @@ export function createGameManager(stage) {
         effects.burst(position.clone().add(new THREE.Vector3(0, 1, 0)), fighter.color);
         fighter.avatar.root.visible = false;
       }
+    },
+
+    // Un spectateur peut-il suivre ce joueur ?
+    isFollowable(player) {
+      return view ? view.isFollowable(player) : player.alive;
+    },
+
+    // Informations du HUD propres au mini-jeu.
+    describeHud(state, prep) {
+      return view ? view.describeHud(state, prep) : describeClassicHud(state, selfId);
     },
 
     // frameTime : horodatage de l'image, sur la même base que performance.now().
@@ -134,11 +218,13 @@ export function createGameManager(stage) {
       if (!frame) return;
 
       const { from, to, alpha } = frame;
+      viewTime = frame.time;
       for (const [playerId, fighter] of fighters) {
         const target = to.players.get(playerId);
         if (!target) continue;
-        moveFighter(fighter, from.players.get(playerId) ?? target, target, alpha, delta);
+        moveFighter(playerId, fighter, from.players.get(playerId) ?? target, target, alpha, delta);
       }
+      view?.update(delta, shown, fighters);
     },
 
     unload,

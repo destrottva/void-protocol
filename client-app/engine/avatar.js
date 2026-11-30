@@ -4,6 +4,13 @@
 import { disposeObject } from './dispose.js';
 import * as THREE from './three.js';
 
+// Hauteur du modèle debout, et part de cette hauteur perdue en s'accroupissant.
+const MODEL_HEIGHT = 1.94;
+const CROUCH_SQUASH = 0.43;
+const CROUCH_RATE = 16;
+const LABEL_WIDTH = 3.4;
+const LABEL_HEIGHT = LABEL_WIDTH * (112 / 512);
+
 function createNameSprite(name, color) {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -29,7 +36,7 @@ function createNameSprite(name, color) {
   const sprite = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false, toneMapped: false }),
   );
-  sprite.scale.set(3.4, 3.4 * (112 / 512), 1);
+  sprite.scale.set(LABEL_WIDTH, LABEL_HEIGHT, 1);
   sprite.renderOrder = 10;
   return sprite;
 }
@@ -108,6 +115,10 @@ export function createAvatar({ color, name, isSelf }) {
   const label = createNameSprite(name, color);
   label.position.y = 2.5;
   root.add(label);
+  let labelScale = 1;
+  let ringEnabled = true;
+  // 0 : debout ; 1 : accroupi.
+  let crouch = 0;
 
   let marker = null;
   if (isSelf) {
@@ -127,18 +138,34 @@ export function createAvatar({ color, name, isSelf }) {
       root.position.set(x, y, z);
       model.rotation.y = facing;
     },
+    // Pseudo flottant. occluded : le décor le cache ; scale : taille relative.
+    setNameplate({ visible, occluded, scale }) {
+      label.visible = visible;
+      label.material.depthTest = occluded;
+      labelScale = scale;
+      label.scale.set(LABEL_WIDTH * scale, LABEL_HEIGHT * scale, 1);
+    },
+    setGroundRing(visible) {
+      ringEnabled = visible;
+      if (!visible) ring.visible = false;
+    },
     // overGround : l'anneau reste au sol sous un avatar en saut, et disparaît dans le vide.
-    animate(delta, speed, grounded, overGround, time) {
+    animate(delta, speed, grounded, overGround, time, crouched = false) {
+      crouch += (Number(crouched) - crouch) * (1 - Math.exp(-delta * CROUCH_RATE));
       walkPhase += delta * (4 + speed * 1.5);
       const stride = grounded ? Math.min(speed / 8, 1) : 0;
       const swing = Math.sin(walkPhase) * stride * 0.85;
       legs[0].rotation.x = swing;
       legs[1].rotation.x = -swing;
-      arms[0].rotation.x = grounded ? -swing : -2.2;
-      arms[1].rotation.x = grounded ? swing : -2.2;
+      arms[0].rotation.x = grounded ? THREE.MathUtils.lerp(-swing, -0.9, crouch) : -2.2;
+      arms[1].rotation.x = grounded ? THREE.MathUtils.lerp(swing, -0.9, crouch) : -2.2;
       model.position.y = grounded ? Math.abs(Math.sin(walkPhase)) * stride * 0.1 : 0;
       model.rotation.x = 0;
-      ring.visible = overGround;
+      // La silhouette accroupie suit la hauteur de la zone touchable.
+      const squash = 1 - CROUCH_SQUASH * crouch;
+      model.scale.set(1 + 0.06 * crouch, squash, 1 + 0.06 * crouch);
+      label.position.y = MODEL_HEIGHT * squash + 0.19 + 0.37 * labelScale;
+      ring.visible = ringEnabled && overGround;
       ring.position.y = 0.04 - root.position.y;
       if (marker) marker.position.y = 3.2 + Math.sin(time * 4) * 0.1;
     },

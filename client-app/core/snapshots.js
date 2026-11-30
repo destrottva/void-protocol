@@ -39,6 +39,27 @@ export function createSnapshotBuffer() {
     sampledAt = now;
   }
 
+  // Les deux états encadrant la date renderTime.
+  function locate(renderTime) {
+    const latest = snapshots.at(-1);
+
+    if (renderTime >= latest.time) {
+      const previous = snapshots.at(-2);
+      if (!previous) return { from: latest, to: latest, alpha: 0 };
+      const extra = Math.min(renderTime - latest.time, MAX_EXTRAPOLATION_MS);
+      return { from: previous, to: latest, alpha: 1 + extra / (latest.time - previous.time) };
+    }
+
+    for (let i = snapshots.length - 2; i >= 0; i -= 1) {
+      const from = snapshots[i];
+      const to = snapshots[i + 1];
+      if (renderTime >= from.time) {
+        return { from, to, alpha: (renderTime - from.time) / (to.time - from.time) };
+      }
+    }
+    return { from: snapshots[0], to: snapshots[0], alpha: 0 };
+  }
+
   return {
     clear,
 
@@ -60,29 +81,15 @@ export function createSnapshotBuffer() {
       if (snapshots.length > MAX_SNAPSHOTS) snapshots.shift();
     },
 
-    // Renvoie { from, to, alpha } pour l'image affichée à l'heure now, ou null si aucun
-    // état n'a été reçu. alpha dépasse 1 quand le dernier mouvement est prolongé.
+    // Renvoie { from, to, alpha, time } pour l'image affichée à l'heure now, ou null si
+    // aucun état n'a été reçu. alpha dépasse 1 quand le dernier mouvement est prolongé.
+    // time : date de la manche montrée par cette image.
     sample(now) {
       if (snapshots.length === 0) return null;
       updateClock(now);
-      const renderTime = now - clock - DISPLAY_DELAY_MS;
-      const latest = snapshots.at(-1);
-
-      if (renderTime >= latest.time) {
-        const previous = snapshots.at(-2);
-        if (!previous) return { from: latest, to: latest, alpha: 0 };
-        const extra = Math.min(renderTime - latest.time, MAX_EXTRAPOLATION_MS);
-        return { from: previous, to: latest, alpha: 1 + extra / (latest.time - previous.time) };
-      }
-
-      for (let i = snapshots.length - 2; i >= 0; i -= 1) {
-        const from = snapshots[i];
-        const to = snapshots[i + 1];
-        if (renderTime >= from.time) {
-          return { from, to, alpha: (renderTime - from.time) / (to.time - from.time) };
-        }
-      }
-      return { from: snapshots[0], to: snapshots[0], alpha: 0 };
+      const frame = locate(now - clock - DISPLAY_DELAY_MS);
+      const { from, to, alpha } = frame;
+      return { ...frame, time: from.time + (to.time - from.time) * alpha };
     },
   };
 }
