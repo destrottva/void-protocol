@@ -190,12 +190,24 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 
 ### Tournoi
 
-- L'hôte choisit **1 à 10 mini-jeux** (10 par défaut). Un mini-jeu se joue en
-  **2 manches**, sauf s'il fixe lui-même sa suite de manches (voir « Mini-jeux à
-  rotations »).
-- Rotation : ordre d'enregistrement dans `server/minigames/GameManager.js` (liste
-  `MINI_GAMES` : « Protocoles Holographiques » puis « Traversée sous Haute Surveillance »),
-  parcouru en boucle.
+- Le panneau « Configuration de la partie » du lobby est modifié par l'hôte seul et visible
+  de tous en temps réel. Il propose deux modes :
+  - **Tournoi aléatoire** (par défaut) : **3, 5 ou 7 manches** (3 par défaut). Ici, une
+    manche est un mini-jeu complet. Les mini-jeux sont tirés au hasard : chacun sort une fois
+    avant qu'aucun ne revienne, et aucun n'est joué deux fois de suite. Avec deux mini-jeux,
+    ils alternent et seul le premier est tiré. Une partie de 7 manches peut durer 30 à 40
+    minutes.
+  - **Sélection personnalisée** : une case par mini-jeu, toutes cochées au départ. Chaque
+    mini-jeu coché est joué **une fois**, dans l'ordre du registre. Sans aucune case cochée,
+    « Lancer la partie » est grisé (« Sélectionnez au moins un mini-jeu ») et le serveur
+    refuse le lancement.
+- La liste des mini-jeux est fixée au lancement (`buildPlaylist`,
+  `server/minigames/GameManager.js`) ; un nouveau lancement refait le tirage. Les réglages
+  sont conservés après « Rejouer ».
+- Ordre du registre (`MINI_GAMES`) : « Protocoles Holographiques » puis « Traversée sous
+  Haute Surveillance ».
+- Un mini-jeu se joue en **2 manches**, sauf s'il fixe lui-même sa suite de manches (voir
+  « Mini-jeux à rotations »).
 - Déroulement de chaque manche : écran des règles (10 s au plus) → compte à rebours
   `3, 2, 1, GO` → manche → tableau des scores (5 s). Après la dernière manche : podium final.
 - **Bouton « Prêt »** (écran des règles) : chaque joueur se déclare prêt et tous voient le
@@ -481,7 +493,7 @@ Pour `room:create`, `room:join` et `room:rejoin`, la réussite renvoie
 | `room:join` | C → S | `{ code, name, color }` | Rejoindre un salon |
 | `room:rejoin` | C → S | `{ code, playerId, token }` | Reprendre sa place |
 | `room:leave` | C → S | aucune | Quitter le salon |
-| `room:settings` | C → S | `{ maxPlayers?, gameCount? }` | Réglages (hôte, lobby) |
+| `room:settings` | C → S | `{ maxPlayers?, mode?, gameCount?, selectedGames? }` : `mode` vaut `tournament` ou `custom`, `gameCount` 3, 5 ou 7, `selectedGames` une liste d'identifiants connus sans doublon (vide permis) | Réglages (hôte, lobby) |
 | `room:addBot` | C → S | aucune | Ajouter un bot (hôte, lobby, salon non complet) |
 | `room:removeBot` | C → S | `{ playerId }` | Retirer un bot (hôte, lobby) |
 | `admin:login` | C → S | `{ key }` | Activer le mode admin pour cette connexion. Réponse `{ ok: true, admin: true }` |
@@ -510,7 +522,7 @@ par seconde ; `admin:login` : 5 essais en rafale puis 1 toutes les 5 s.
 
 | Événement | Sens | Données | Rôle |
 |-----------|------|---------|------|
-| `room:state` | S → C | `{ code, hostId, inTournament, maxPlayers, gameCount, players: [{ id, name, color, connected, bot, score, eliminations }] }` | État du salon, à chaque changement (un bot est toujours `connected`) |
+| `room:state` | S → C | `{ code, hostId, inTournament, maxPlayers, mode, gameCount, selectedGames, games: [{ id, name }], players: [{ id, name, color, connected, bot, score, eliminations }] }` | État du salon, à chaque changement (un bot est toujours `connected`) |
 | `session:replaced` | S → C | `{}` | La place a été reprise par une autre connexion |
 | `tournament:phase` | S → C | voir ci-dessous | Changement de phase |
 | `tournament:readyState` | S → C | `{ readyIds, playerCount, remainingMs }` : joueurs connectés prêts, nombre de joueurs connectés, attente restante | Pendant les règles, à chaque confirmation, départ, déconnexion ou reconnexion |

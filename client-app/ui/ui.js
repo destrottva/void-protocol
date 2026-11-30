@@ -5,7 +5,8 @@ import { PLAYER_COLORS } from './colors.js';
 
 const MIN_CAPACITY = 3;
 const MAX_CAPACITY = 8;
-const MAX_GAME_COUNT = 10;
+// Même liste que TOURNAMENT_LENGTHS dans server/config.js.
+const TOURNAMENT_LENGTHS = [3, 5, 7];
 const CODE_PATTERN = /^[A-Z]{4}$/;
 // Attente sans réponse au-delà de laquelle le bandeau de réveil s'affiche, puis au-delà
 // de laquelle le serveur est annoncé injoignable.
@@ -236,8 +237,8 @@ export function createUI(handlers) {
   for (let value = MIN_CAPACITY; value <= MAX_CAPACITY; value += 1) {
     $('max-players').append(new Option(`${value} joueurs`, value));
   }
-  for (let value = 1; value <= MAX_GAME_COUNT; value += 1) {
-    $('game-count').append(new Option(`${value} mini-jeu${value > 1 ? 'x' : ''}`, value));
+  for (const value of TOURNAMENT_LENGTHS) {
+    $('game-count').append(new Option(`${value} manches`, value));
   }
 
   // Tout bouton émet un clic sonore et rend le focus pour qu'Espace reste le saut.
@@ -279,6 +280,17 @@ export function createUI(handlers) {
   });
   $('game-count').addEventListener('change', (event) => {
     handlers.onSettings({ gameCount: Number(event.target.value) });
+    event.target.blur();
+  });
+  for (const radio of document.querySelectorAll('input[name="game-mode"]')) {
+    radio.addEventListener('change', () => {
+      handlers.onSettings({ mode: radio.value });
+      radio.blur();
+    });
+  }
+  $('game-selection').addEventListener('change', (event) => {
+    const checked = $('game-selection').querySelectorAll('input:checked');
+    handlers.onSettings({ selectedGames: [...checked].map((box) => box.value) });
     event.target.blur();
   });
 
@@ -342,6 +354,40 @@ export function createUI(handlers) {
     $('podium-waiting').hidden = isHost;
     $('btn-simulate').hidden = !(isHost && canSimulateEnd && currentPhase === 'playing');
     $('btn-add-bot').hidden = !isHost || lobbyFull;
+  }
+
+  // Panneau « Configuration de la partie » : le même pour tous, modifiable par l'hôte.
+  function renderSettings(room) {
+    const custom = room.mode === 'custom';
+    for (const radio of document.querySelectorAll('input[name="game-mode"]')) {
+      radio.checked = radio.value === room.mode;
+    }
+    $('tournament-options').hidden = custom;
+    $('custom-options').hidden = !custom;
+    $('game-count').value = String(room.gameCount);
+
+    // Les cases ne sont reconstruites que si la liste des mini-jeux change.
+    const ids = room.games.map((game) => game.id).join();
+    if ($('game-selection').dataset.games !== ids) {
+      $('game-selection').dataset.games = ids;
+      $('game-selection').replaceChildren(
+        ...room.games.map((game) => {
+          const label = element('label');
+          const box = element('input');
+          box.type = 'checkbox';
+          box.value = game.id;
+          label.append(box, element('span', '', game.name));
+          return label;
+        }),
+      );
+    }
+    for (const box of $('game-selection').querySelectorAll('input')) {
+      box.checked = room.selectedGames.includes(box.value);
+    }
+
+    const nothingSelected = custom && room.selectedGames.length === 0;
+    $('lobby-warning').hidden = !nothingSelected;
+    $('btn-start').disabled = nothingSelected;
   }
 
   // Objectif de vague : forme cible et décompte. info vaut null hors des mini-jeux qui en ont.
@@ -474,7 +520,7 @@ export function createUI(handlers) {
       for (const option of $('max-players').options) {
         option.disabled = Number(option.value) < room.players.length;
       }
-      $('game-count').value = String(room.gameCount);
+      renderSettings(room);
       lobbyFull = room.players.length >= room.maxPlayers;
       isHost = room.hostId === selfId;
       updateHostControls();

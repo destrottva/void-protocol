@@ -4,14 +4,15 @@ import { randomInt, randomUUID } from 'node:crypto';
 
 import {
   BOT_NAME_PREFIX,
-  DEFAULT_GAME_COUNT,
+  DEFAULT_GAME_MODE,
   DEFAULT_ROOM_CAPACITY,
+  DEFAULT_TOURNAMENT_LENGTH,
   MIN_PLAYERS_TO_START,
   PLAYER_COLORS,
   RECONNECT_WINDOW_MS,
   ROOM_CODE_LENGTH,
 } from './config.js';
-import { Tournament } from './minigames/GameManager.js';
+import { buildPlaylist, MINI_GAMES, Tournament } from './minigames/GameManager.js';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
@@ -44,7 +45,10 @@ export class RoomManager {
       code,
       hostId: null,
       maxPlayers: DEFAULT_ROOM_CAPACITY,
-      gameCount: DEFAULT_GAME_COUNT,
+      mode: DEFAULT_GAME_MODE,
+      gameCount: DEFAULT_TOURNAMENT_LENGTH,
+      // Tous les mini-jeux sont cochés au départ.
+      selectedGames: MINI_GAMES.map((game) => game.id),
       players: new Map(),
       tournament: null,
     };
@@ -138,9 +142,11 @@ export class RoomManager {
     const { room } = context;
     if (room.tournament) return failure('La partie est déjà lancée.');
     if (room.players.size < MIN_PLAYERS_TO_START) return failure('Pas assez de joueurs.');
+    const playlist = buildPlaylist(room);
+    if (playlist.length === 0) return failure('Sélectionnez au moins un mini-jeu.');
 
     room.tournament = new Tournament({
-      gameCount: room.gameCount,
+      playlist,
       getPlayers: () =>
         [...room.players.values()].map((player) => ({
           id: player.id,
@@ -329,7 +335,10 @@ export class RoomManager {
       hostId: room.hostId,
       inTournament: room.tournament !== null,
       maxPlayers: room.maxPlayers,
+      mode: room.mode,
       gameCount: room.gameCount,
+      selectedGames: room.selectedGames,
+      games: MINI_GAMES.map(({ id, name }) => ({ id, name })),
       players: [...room.players.values()].map((player) => ({
         id: player.id,
         name: player.name,

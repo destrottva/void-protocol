@@ -56,7 +56,7 @@
     </section>
 
     <section id="screen-lobby" class="screen" hidden>
-      <div class="panel wide">
+      <div class="panel wide lobby">
         <div class="lobby-header">
           <div>
             <span class="label">Code du salon</span>
@@ -64,13 +64,32 @@
           </div>
           <button type="button" id="btn-copy">Copier</button>
         </div>
-        <h3>Équipage <span id="player-count" class="count"></span></h3>
-        <ul id="lobby-players" class="player-grid"></ul>
-        <button type="button" id="btn-add-bot" class="small">+ Ajouter un bot</button>
-        <fieldset id="lobby-settings" class="settings">
-          <label>Joueurs maximum <select id="max-players"></select></label>
-          <label>Longueur du tournoi <select id="game-count"></select></label>
-        </fieldset>
+        <div class="lobby-columns">
+          <div class="lobby-column">
+            <h3>Équipage <span id="player-count" class="count"></span></h3>
+            <ul id="lobby-players" class="player-grid"></ul>
+          </div>
+          <div class="lobby-column">
+            <h3>Configuration de la partie</h3>
+            <fieldset id="lobby-settings" class="settings">
+              <div class="mode-choice" role="radiogroup" aria-label="Mode de jeu">
+                <label><input type="radio" name="game-mode" value="tournament"><span>Tournoi aléatoire</span></label>
+                <label><input type="radio" name="game-mode" value="custom"><span>Sélection personnalisée</span></label>
+              </div>
+              <div id="tournament-options" class="mode-options">
+                <label class="field">Nombre de manches <select id="game-count"></select></label>
+                <p class="hint">Les mini-jeux sont tirés au hasard au lancement.</p>
+              </div>
+              <div id="custom-options" class="mode-options">
+                <div id="game-selection" class="game-selection"></div>
+                <p class="hint">Chaque mini-jeu coché est joué une fois, dans cet ordre.</p>
+              </div>
+              <label class="field">Joueurs maximum <select id="max-players"></select></label>
+              <button type="button" id="btn-add-bot" class="small">+ Ajouter un bot</button>
+            </fieldset>
+          </div>
+        </div>
+        <p id="lobby-warning" class="warning" role="status" hidden>Sélectionnez au moins un mini-jeu</p>
         <button type="button" id="btn-start" class="primary">Lancer la partie</button>
         <p id="lobby-waiting" class="waiting">En attente du lancement par l’hôte…</p>
         <button type="button" id="btn-lobby-leave" class="link">Quitter le salon</button>

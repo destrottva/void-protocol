@@ -4,19 +4,21 @@
 import {
   ADMIN_KEY_MAX_LENGTH,
   DEBUG_ACTIONS,
-  MAX_GAME_COUNT,
+  GAME_MODES,
   MAX_ROOM_CAPACITY,
-  MIN_GAME_COUNT,
   MIN_ROOM_CAPACITY,
   NAME_MAX_LENGTH,
   PLAYER_COLORS,
   ROOM_CODE_LENGTH,
+  TOURNAMENT_LENGTHS,
 } from './config.js';
+import { MINI_GAMES } from './minigames/GameManager.js';
 
 const ROOM_CODE_PATTERN = new RegExp(`^[A-Z]{${ROOM_CODE_LENGTH}}$`);
 const IDENTIFIER_PATTERN = /^[0-9a-f-]{36}$/;
 // Tangage maximal du regard, en radians.
 const MAX_PITCH = 1.5;
+const GAME_IDS = new Set(MINI_GAMES.map((game) => game.id));
 
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -66,6 +68,17 @@ export function parseRejoin(payload) {
   return { code, playerId, token };
 }
 
+// Liste de mini-jeux connus, sans doublon. Elle peut être vide : le lancement est alors
+// refusé.
+function isGameSelection(value) {
+  return (
+    Array.isArray(value) &&
+    value.length <= GAME_IDS.size &&
+    new Set(value).size === value.length &&
+    value.every((id) => GAME_IDS.has(id))
+  );
+}
+
 export function parseSettings(payload) {
   if (!isPlainObject(payload)) return null;
   const settings = {};
@@ -73,9 +86,17 @@ export function parseSettings(payload) {
     if (!isIntegerBetween(payload.maxPlayers, MIN_ROOM_CAPACITY, MAX_ROOM_CAPACITY)) return null;
     settings.maxPlayers = payload.maxPlayers;
   }
+  if (payload.mode !== undefined) {
+    if (!GAME_MODES.includes(payload.mode)) return null;
+    settings.mode = payload.mode;
+  }
   if (payload.gameCount !== undefined) {
-    if (!isIntegerBetween(payload.gameCount, MIN_GAME_COUNT, MAX_GAME_COUNT)) return null;
+    if (!TOURNAMENT_LENGTHS.includes(payload.gameCount)) return null;
     settings.gameCount = payload.gameCount;
+  }
+  if (payload.selectedGames !== undefined) {
+    if (!isGameSelection(payload.selectedGames)) return null;
+    settings.selectedGames = [...payload.selectedGames];
   }
   return Object.keys(settings).length > 0 ? settings : null;
 }

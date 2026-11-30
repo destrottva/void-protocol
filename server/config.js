@@ -8,9 +8,14 @@ export const MAX_ROOM_CAPACITY = 8;
 export const DEFAULT_ROOM_CAPACITY = 8;
 export const MIN_PLAYERS_TO_START = 1;
 
-export const MIN_GAME_COUNT = 1;
-export const MAX_GAME_COUNT = 10;
-export const DEFAULT_GAME_COUNT = 10;
+// Modes de partie : tournoi aléatoire de plusieurs manches (une manche = un mini-jeu
+// complet), ou sélection personnalisée de mini-jeux.
+export const GAME_MODES = Object.freeze(['tournament', 'custom']);
+export const DEFAULT_GAME_MODE = 'tournament';
+// Même liste que TOURNAMENT_LENGTHS dans client-app/ui/ui.js.
+export const TOURNAMENT_LENGTHS = Object.freeze([3, 5, 7]);
+export const DEFAULT_TOURNAMENT_LENGTH = 3;
+// Manches d'un mini-jeu qui ne fixe pas sa propre suite.
 export const ROUNDS_PER_GAME = 2;
 
 export const RECONNECT_WINDOW_MS = 60_000;

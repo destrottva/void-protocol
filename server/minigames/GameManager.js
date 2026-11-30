@@ -31,13 +31,44 @@ import hangarEscape from './HangarEscape.js';
 import HolographicProtocols from './HolographicProtocols.js';
 import { rankPerformances, rankRound, rankStandings } from './scoring.js';
 
-// Rotation officielle : l'ordre de cette liste est l'ordre de rotation ; elle est parcourue
-// en boucle.
+// Registre des mini-jeux : l'ordre de cette liste est celui du lobby et d'une sélection
+// personnalisée.
 export const MINI_GAMES = Object.freeze([HolographicProtocols, hangarEscape]);
 
 const MAX_STEPS_PER_FRAME = 5;
 
 const toTicks = (ms) => Math.round((ms / 1000) * TICK_RATE);
+
+function shuffle(items, random) {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
+// Liste des mini-jeux d'une partie, fixée à son lancement.
+//  - 'custom' : chaque mini-jeu sélectionné une fois, dans l'ordre du registre.
+//  - 'tournament' : gameCount mini-jeux tirés au hasard. Chacun sort une fois avant
+//    qu'aucun ne revienne, et aucun n'est joué deux fois de suite s'il y en a plusieurs.
+export function buildPlaylist(
+  { mode, gameCount, selectedGames },
+  games = MINI_GAMES,
+  random = Math.random,
+) {
+  if (mode === 'custom') return games.filter((game) => selectedGames.includes(game.id));
+  const playlist = [];
+  let bag = [];
+  while (playlist.length < gameCount) {
+    if (bag.length === 0) {
+      bag = shuffle(games, random);
+      if (bag.length > 1 && bag[0] === playlist.at(-1)) bag.push(bag.shift());
+    }
+    playlist.push(bag.shift());
+  }
+  return playlist;
+}
 
 // Série classique : un nombre fixe de manches, des points à la fin de chacune.
 function createClassicSeries(game) {
@@ -51,8 +82,7 @@ function createClassicSeries(game) {
 }
 
 export class Tournament {
-  #gameCount;
-  #games;
+  #playlist;
   #getPlayers;
   #broadcast;
   #onScoresChanged;
@@ -75,11 +105,11 @@ export class Tournament {
   #results = [];
   #standings = [];
 
+  // playlist : les mini-jeux à enchaîner (voir buildPlaylist).
   // getPlayers() renvoie [{ id, name, color, connected, bot }] dans l'ordre d'arrivée.
   // broadcast(event, payload) diffuse à tout le salon.
-  constructor({ gameCount, getPlayers, broadcast, onScoresChanged, games = MINI_GAMES }) {
-    this.#gameCount = gameCount;
-    this.#games = games;
+  constructor({ playlist, getPlayers, broadcast, onScoresChanged }) {
+    this.#playlist = playlist;
     this.#getPlayers = getPlayers;
     this.#broadcast = broadcast;
     this.#onScoresChanged = onScoresChanged;
@@ -90,7 +120,7 @@ export class Tournament {
   }
 
   get #game() {
-    return this.#games[this.#gameIndex % this.#games.length];
+    return this.#playlist[this.#gameIndex];
   }
 
   // Vrai si le mini-jeu en cours gère sa propre série de manches.
@@ -217,11 +247,11 @@ export class Tournament {
       : roundNumber === ROUNDS_PER_GAME;
     return {
       gameNumber,
-      gameCount: this.#gameCount,
+      gameCount: this.#playlist.length,
       roundNumber,
       roundsPerGame,
       unit: this.#game.roundUnit ?? 'Manche',
-      isLast: closesGame && gameNumber === this.#gameCount,
+      isLast: closesGame && gameNumber === this.#playlist.length,
     };
   }
 
@@ -557,7 +587,7 @@ export class Tournament {
       this.#startRules();
       return;
     }
-    if (this.#gameIndex + 1 < this.#gameCount) {
+    if (this.#gameIndex + 1 < this.#playlist.length) {
       this.#gameIndex += 1;
       this.#series = null;
       this.#roundNumber = 0;
