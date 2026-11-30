@@ -11,7 +11,9 @@ import { parseInput, parseJoin, parseProfile, parseRejoin, parseSettings } from 
 const port = process.env.PORT || DEFAULT_PORT;
 
 const app = express();
-app.use(cors());
+// Toutes les origines sont acceptées : l'application Electron compilée charge ses pages
+// depuis un fichier local et n'a pas d'adresse web fixe.
+app.use(cors({ origin: '*' }));
 
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
@@ -23,6 +25,11 @@ const rooms = new RoomManager(io);
 
 app.get('/', (request, response) => {
   response.json({ name: 'VOID PROTOCOL', status: 'ok', rooms: rooms.roomCount });
+});
+
+// Contrôle de santé : sert à l'hébergeur et à vérifier que le serveur en ligne est réveillé.
+app.get('/health', (request, response) => {
+  response.set('Cache-Control', 'no-store').status(200).send('OK');
 });
 
 // Limiteur de débit à jetons, un par connexion et par type de message.

@@ -56,7 +56,8 @@ client-app/                  Application de bureau
 ```
 
 Les dossiers `node_modules/` et `client-app/dist/` (installateur généré) ne sont pas
-versionnés.
+versionnés. À la racine, le fichier `render.yaml` décrit l'hébergement du serveur (voir
+« Déploiement »).
 
 ### `server/`
 
@@ -66,6 +67,10 @@ versionnés.
   joueur), le serveur les vérifie, calcule le résultat et le diffuse.
 - Le serveur calcule aussi les classements et les points.
 - La simulation avance à pas fixe, 30 fois par seconde.
+- Routes HTTP : `GET /` (nom, état et nombre de salons en JSON) et `GET /health`
+  (`200`, texte `OK`, pour l'hébergeur et pour vérifier que le serveur est réveillé).
+- CORS accepte toutes les origines (`origin: '*'`), pour Express comme pour Socket.io :
+  l'application Electron compilée charge ses pages depuis un fichier local.
 
 ### `client-app/`
 
@@ -105,6 +110,20 @@ contient pas le serveur : celui-ci doit tourner à l'adresse `SERVER_URL`.
 Options du client : `--windowed` (fenêtre 1280×720) et `--profile=<nom>` (données locales
 séparées). Après `npm install`, le binaire d'Electron s'installe avec
 `npx install-electron` s'il n'est pas encore présent.
+
+### Déploiement
+
+- Le serveur est prévu pour Render (offre gratuite), décrit par `render.yaml` : service web
+  `void-protocol-server`, région Francfort, dossier `server/`, `npm ci --omit=dev` puis
+  `npm start`, contrôle de santé sur `/health`, version de Node.js fixée par `NODE_VERSION`.
+- Render fournit le port dans `PORT`.
+- Un envoi sur la branche déployée qui modifie `server/` ou `render.yaml` redéploie le
+  serveur.
+- Les salons vivent en mémoire : un redéploiement, un redémarrage ou une mise en veille les
+  efface.
+- Limites de l'offre gratuite : mise en veille après 15 minutes sans trafic entrant, réveil
+  d'environ une minute, redémarrage possible à tout moment, 750 heures par mois et par
+  espace de travail.
 
 ## 3. Système de jeu et points
 

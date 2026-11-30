@@ -1,0 +1,15 @@
+# Blueprint Render : déploie le serveur de jeu (dossier server/) en service web gratuit.
+services:
+  - type: web
+    name: void-protocol-server
+    runtime: node
+    plan: free
+    region: frankfurt
+    rootDir: server
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      # Version de Node.js figée : sans elle, « >=20 » prendrait toujours la plus récente.
+      - key: NODE_VERSION
+        value: "24.22.1"
