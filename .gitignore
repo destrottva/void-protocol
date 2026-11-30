@@ -1,0 +1,44 @@
+# Dépendances
+node_modules/
+
+# Sorties de build et installateurs
+# (build/ n'est pas ignoré : electron-builder y lit les icônes)
+dist/
+out/
+release/
+coverage/
+
+# Variables d'environnement et secrets
+.env
+.env.*
+!.env.example
+
+# Journaux
+logs/
+*.log
+npm-debug.log*
+
+# Fichiers temporaires et caches
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+.cache/
+.eslintcache
+
+# Systèmes d'exploitation
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+# Éditeurs
+.vscode/
+.idea/
+
+# Réglages Claude Code propres à cette machine
+.claude/settings.local.json
