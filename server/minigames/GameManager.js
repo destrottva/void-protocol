@@ -31,6 +31,7 @@ export class Tournament {
   #loop = null;
   #round = null;
   #participants = new Map();
+  #ready = new Set();
   #tick = 0;
   #results = [];
   #standings = [];
@@ -83,6 +84,9 @@ export class Tournament {
       game: { id: game.id, name: game.name, rules: game.rules },
     };
 
+    if (this.#phase === 'rules') {
+      payload.ready = this.#readyStatus();
+    }
     if (this.#phase === 'countdown' || this.#phase === 'playing') {
       payload.setup = this.#round.getSetup();
       payload.state = this.#buildState();
@@ -116,6 +120,33 @@ export class Tournament {
   // Retrait définitif (départ volontaire ou délai de reconnexion expiré).
   removePlayer(playerId) {
     this.#totals.delete(playerId);
+    this.#ready.delete(playerId);
+    this.refreshReady();
+  }
+
+  // Un joueur se déclare prêt sur l'écran des règles. Renvoie false hors de cet écran.
+  markReady(playerId) {
+    if (this.#phase !== 'rules') return false;
+    this.#ready.add(playerId);
+    this.refreshReady();
+    return true;
+  }
+
+  // À appeler à chaque changement des joueurs connectés. Quand ils sont tous prêts,
+  // l'attente restante est raccourcie ; elle n'est jamais rallongée ensuite.
+  refreshReady() {
+    if (this.#phase !== 'rules') return;
+    const { readyIds, playerCount } = this.#readyStatus();
+    const everyoneReady = playerCount > 0 && readyIds.length === playerCount;
+    if (everyoneReady && this.#phaseEndsAt - Date.now() > TIMINGS.rulesReadyMs) {
+      this.#phaseEndsAt = Date.now() + TIMINGS.rulesReadyMs;
+      this.#scheduleCountdown(TIMINGS.rulesReadyMs);
+    }
+    this.#broadcast('tournament:readyState', {
+      readyIds,
+      playerCount,
+      remainingMs: Math.max(0, this.#phaseEndsAt - Date.now()),
+    });
   }
 
   simulateEnd() {
@@ -145,9 +176,24 @@ export class Tournament {
     this.#clearTimers();
     this.#round = null;
     this.#participants.clear();
+    this.#ready.clear();
     this.#setPhase('rules', TIMINGS.rulesMs);
     this.#announcePhase();
-    this.#timer = setTimeout(() => this.#startCountdown(), TIMINGS.rulesMs);
+    this.#scheduleCountdown(TIMINGS.rulesMs);
+  }
+
+  #scheduleCountdown(delayMs) {
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => this.#startCountdown(), delayMs);
+  }
+
+  // Seuls les joueurs connectés comptent.
+  #readyStatus() {
+    const connected = this.#getPlayers().filter((player) => player.connected);
+    return {
+      readyIds: connected.filter((player) => this.#ready.has(player.id)).map((player) => player.id),
+      playerCount: connected.length,
+    };
   }
 
   // Les participants de la manche sont les joueurs connectés à cet instant.

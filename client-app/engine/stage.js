@@ -110,7 +110,7 @@ export function createStage(container) {
         const delta = Math.min(timer.getDelta(), 0.1);
         elapsed += delta;
         background.update(delta);
-        onFrame(delta);
+        onFrame(delta, timestamp);
         updateCamera(delta);
         renderer.render(scene, camera);
       });

@@ -37,6 +37,7 @@ client-app/                  Application de bureau
   core/
     network.js               Connexion Socket.io
     storage.js               Accès à `localStorage`
+    snapshots.js             Mise en tampon et horloge de lecture des états reçus
     audio.js                 Sons synthétisés (Web Audio API)
     input.js                 Clavier et souris
   engine/
@@ -50,7 +51,7 @@ client-app/                  Application de bureau
     ui.js                    Écrans, HUD, tableaux, podium
     colors.js                Les 8 couleurs néon
   minigames/                 Un module par mini-jeu + gestionnaire central
-    GameManager.js           Gestionnaire central et interpolation des états
+    GameManager.js           Gestionnaire central et affichage interpolé des avatars
     TestArena.js             Scène de l'arène de test
 ```
 
@@ -76,6 +77,12 @@ versionnés.
   n'est écrite nulle part ailleurs.
 - Le client affiche l'état reçu du serveur et ne décide jamais d'une collision, d'une
   élimination, d'un timer ou d'un score.
+- Affichage fluide (aucune prédiction côté client, joueur local compris) :
+  - les états sont rejoués avec **100 ms** de retard sur une horloge calée sur les dates de
+    la manche (`core/snapshots.js`), ce qui absorbe la gigue du réseau ; si un état tarde,
+    le mouvement est prolongé 50 ms au plus ;
+  - l'avatar pivote progressivement vers sa direction (interpolation d'angle) et la cadence
+    de marche est lissée.
 - Three.js reste en **0.181** : les versions récentes ont retiré `PCFSoftShadowMap`
   (ombres douces).
 - `PLAYER_COLORS` (`server/config.js`) et la liste de `client-app/ui/colors.js` doivent
@@ -89,6 +96,11 @@ versionnés.
 | `client-app/` | `npm start` | Lance le jeu en plein écran |
 | `client-app/` | `npm run joueur1` / `npm run joueur2` | Fenêtres de test, profils séparés |
 | `client-app/` | `npm run dist` | Génère l'installateur Windows dans `dist/` |
+
+`npm run dist` produit `dist/VOID-PROTOCOL-Setup-<version>.exe` (installateur) et
+`dist/win-unpacked/VOID PROTOCOL.exe` (lançable sans installation, avec les fichiers qui
+l'accompagnent). L'exécutable n'est pas signé et utilise l'icône Electron par défaut. Il ne
+contient pas le serveur : celui-ci doit tourner à l'adresse `SERVER_URL`.
 
 Options du client : `--windowed` (fenêtre 1280×720) et `--profile=<nom>` (données locales
 séparées). Après `npm install`, le binaire d'Electron s'installe avec
@@ -124,14 +136,38 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
   **2 manches**.
 - Rotation : ordre d'enregistrement dans `server/minigames/GameManager.js`, parcouru en
   boucle.
-- Déroulement de chaque manche : écran des règles (10 s) → compte à rebours `3, 2, 1, GO`
-  → manche → tableau des scores (5 s). Après la dernière manche : podium final.
+- Déroulement de chaque manche : écran des règles (10 s au plus) → compte à rebours
+  `3, 2, 1, GO` → manche → tableau des scores (5 s). Après la dernière manche : podium final.
+- **Bouton « Prêt »** (écran des règles) : chaque joueur se déclare prêt et tous voient le
+  compteur (`2 / 4 joueurs prêts`).
+  - Seuls les joueurs connectés comptent. Dès qu'ils sont tous prêts (même seul), l'attente
+    restante passe à **2 s**.
+  - La confirmation ne s'annule pas. Elle est remise à zéro à chaque écran des règles et
+    conservée si le joueur se reconnecte pendant ce même écran.
+  - Le départ ou la déconnexion du dernier joueur non prêt raccourcit aussi l'attente.
+  - Le délai n'est jamais rallongé : ni s'il reste déjà moins de 2 s, ni au retour d'un
+    joueur qui n'est pas prêt.
 - Participent à une manche les joueurs connectés au début du compte à rebours.
 - La manche s'arrête à la fin du temps du mini-jeu, ou quand il reste au plus un survivant
   (seul : quand le joueur est éliminé).
 - Les points s'additionnent d'une manche à l'autre.
 - Après le podium, l'hôte peut rejouer : retour au lobby, points remis à zéro, joueurs
   déconnectés retirés.
+
+### Déplacements et collisions
+
+Règles communes aux mini-jeux, appliquées par `server/minigames/shared/avatarPhysics.js`.
+
+- Vitesse maximale de 8 unités par seconde, avec accélération et freinage progressifs
+  (environ 0,3 s pour atteindre la pleine vitesse). Contrôle réduit en l'air.
+- Les avatars sont des **cylindres solides** (rayon 0,55, hauteur 1,8).
+- Au contact, seul le joueur qui avance est bloqué ; il glisse tangentiellement autour de
+  l'autre. **Aucune force n'est transmise** : un joueur ne pousse ni ne fait glisser un
+  autre en le percutant.
+- Seule une action de mini-jeu (la poussée) déplace un autre joueur. L'élan d'un joueur
+  poussé s'arrête au contact d'un tiers, sans lui être transmis.
+- Un joueur retombé sur la tête d'un autre glisse seul sur le côté.
+- Un joueur en train de tomber dans le vide ne gêne plus personne.
 
 ### Classements et points
 
@@ -214,6 +250,7 @@ Pour `room:create`, `room:join` et `room:rejoin`, la réussite renvoie
 | `room:leave` | C → S | aucune | Quitter le salon |
 | `room:settings` | C → S | `{ maxPlayers?, gameCount? }` | Réglages (hôte, lobby) |
 | `tournament:start` | C → S | aucune | Lancer le tournoi (hôte) |
+| `tournament:ready` | C → S | aucune | Se déclarer prêt (écran des règles uniquement) |
 | `tournament:replay` | C → S | aucune | Revenir au lobby depuis le podium (hôte) |
 | `game:simulateEnd` | C → S | aucune | Terminer la manche en cours (hôte) |
 | `game:input` | C → S | `{ x, z, jump, action }` | Entrées du joueur, sans accusé, envoyées à chaque changement. `x`, `z` entre -1 et 1 (`z` positif vers la caméra), `jump` et `action` booléens |
@@ -228,6 +265,7 @@ par seconde.
 | `room:state` | S → C | `{ code, hostId, inTournament, maxPlayers, gameCount, players: [{ id, name, color, connected, score, eliminations }] }` | État du salon, à chaque changement |
 | `session:replaced` | S → C | `{}` | La place a été reprise par une autre connexion |
 | `tournament:phase` | S → C | voir ci-dessous | Changement de phase |
+| `tournament:readyState` | S → C | `{ readyIds, playerCount, remainingMs }` : joueurs connectés prêts, nombre de joueurs connectés, attente restante | Pendant les règles, à chaque confirmation, départ, déconnexion ou reconnexion |
 | `tournament:countdown` | S → C | `{ value }` : 3, 2, 1, puis 0 pour GO | Compte à rebours |
 | `game:state` | S → C | `{ tick, timeMs, timeLeftMs, players: [{ id, x, y, z, ry, alive, grounded, cooldown }] }` | État de la manche, jusqu'à 30 fois par seconde |
 | `game:event` | S → C | `{ type: 'jump', playerId }`, `{ type: 'push', playerId, hits }` ou `{ type: 'eliminated', playerId, by }` (`by` peut valoir `null`) | Événement ponctuel (effets, sons) |
@@ -240,6 +278,7 @@ Données de `tournament:phase` :
 |---------|--------|
 | `lobby` | aucun autre |
 | `rules`, `countdown`, `playing`, `scores`, `podium` | `durationMs`, `remainingMs`, `round: { gameNumber, gameCount, roundNumber, roundsPerGame }`, `game: { id, name, rules }` |
+| `rules` en plus | `ready: { readyIds, playerCount }` (`durationMs` reste à 10 000 même si l'attente est raccourcie) |
 | `countdown`, `playing` en plus | `setup` (propre au mini-jeu), `state` (comme `game:state`), `canSimulateEnd` |
 | `scores` en plus | `results: [{ id, name, color, rank, points, eliminations, survived }]` (`rank` vaut `null` pour un absent), `standings` |
 | `podium` en plus | `standings` |

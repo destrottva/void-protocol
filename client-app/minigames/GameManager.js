@@ -4,6 +4,7 @@
 // Contrat d'un module de mini-jeu :
 //   { id, controlsHint, createScene(setup) -> { group, update(delta, time), isOverGround(x, z) } }
 
+import { createSnapshotBuffer } from '../core/snapshots.js';
 import { createAvatar } from '../engine/avatar.js';
 import { disposeObject } from '../engine/dispose.js';
 import { createEffects } from '../engine/effects.js';
@@ -12,22 +13,23 @@ import testArena from './TestArena.js';
 
 const MINI_GAMES = new Map([testArena].map((game) => [game.id, game]));
 
-// Retard d'affichage qui permet d'interpoler entre deux états reçus.
-const INTERPOLATION_DELAY_MS = 100;
-const MAX_SNAPSHOTS = 30;
+// Vitesses de lissage (par seconde) de l'orientation et de l'allure de marche.
+const TURN_RATE = 14;
+const SPEED_RATE = 12;
 
 function lerpAngle(from, to, alpha) {
   const difference = Math.atan2(Math.sin(to - from), Math.cos(to - from));
   return from + difference * alpha;
 }
 
+const smoothing = (rate, delta) => 1 - Math.exp(-rate * delta);
+
 export function createGameManager(stage) {
   const effects = createEffects(stage.world);
   const fighters = new Map();
+  const snapshots = createSnapshotBuffer();
   let scene = null;
   let module = null;
-  let snapshots = [];
-  let clockOffset = null;
   let time = 0;
 
   stage.setTargetLocator((playerId) => fighters.get(playerId)?.avatar.root.position ?? null);
@@ -39,23 +41,32 @@ export function createGameManager(stage) {
     if (scene) disposeObject(scene.group);
     scene = null;
     module = null;
-    snapshots = [];
-    clockOffset = null;
+    snapshots.clear();
   }
 
-  // Entre deux états : renvoie les états encadrant l'instant affiché.
-  function sample() {
-    const renderTime = performance.now() - clockOffset - INTERPOLATION_DELAY_MS;
-    const latest = snapshots.at(-1);
-    if (renderTime >= latest.time) return [latest, latest, 0];
-    for (let i = snapshots.length - 2; i >= 0; i -= 1) {
-      const before = snapshots[i];
-      const after = snapshots[i + 1];
-      if (renderTime >= before.time) {
-        return [before, after, (renderTime - before.time) / (after.time - before.time)];
-      }
+  // Place un avatar entre les deux états encadrant l'image affichée.
+  function moveFighter(fighter, from, to, alpha, delta) {
+    const { avatar } = fighter;
+    const { position } = avatar.root;
+    // Seul le mouvement horizontal est prolongé au-delà du dernier état.
+    const bounded = Math.min(alpha, 1);
+    const x = THREE.MathUtils.lerp(from.x, to.x, alpha);
+    const y = THREE.MathUtils.lerp(from.y, to.y, bounded);
+    const z = THREE.MathUtils.lerp(from.z, to.z, alpha);
+    const heading = lerpAngle(from.ry, to.ry, bounded);
+
+    let speed = 0;
+    if (fighter.facing === null) {
+      fighter.facing = heading;
+    } else {
+      fighter.facing = lerpAngle(fighter.facing, heading, smoothing(TURN_RATE, delta));
+      if (delta > 0) speed = Math.hypot(x - position.x, z - position.z) / delta;
     }
-    return [snapshots[0], snapshots[0], 0];
+    fighter.speed += (speed - fighter.speed) * smoothing(SPEED_RATE, delta);
+
+    avatar.setTransform(x, y, z, fighter.facing);
+    const overGround = y > -0.1 && scene.isOverGround(x, z);
+    avatar.animate(delta, fighter.speed, to.grounded, overGround, time);
   }
 
   return {
@@ -78,66 +89,55 @@ export function createGameManager(stage) {
         });
         avatar.root.visible = false;
         stage.world.add(avatar.root);
-        fighters.set(player.id, { avatar, color: player.color, facing: 0 });
+        // heading : orientation reçue du serveur ; facing : orientation affichée.
+        fighters.set(player.id, {
+          avatar,
+          color: player.color,
+          heading: 0,
+          facing: null,
+          speed: 0,
+        });
       }
     },
 
     pushState(state) {
       if (!scene) return;
-      const offset = performance.now() - state.timeMs;
-      // Le décalage d'horloge est lissé ; un grand écart (début de manche) le réinitialise.
-      if (clockOffset === null || Math.abs(offset - clockOffset) > 250) clockOffset = offset;
-      else clockOffset += (offset - clockOffset) * 0.08;
-
-      const snapshot = {
-        time: state.timeMs,
-        players: new Map(state.players.map((player) => [player.id, player])),
-      };
-      if (snapshots.at(-1)?.time >= snapshot.time) snapshots.pop();
-      snapshots.push(snapshot);
-      if (snapshots.length > MAX_SNAPSHOTS) snapshots.shift();
+      snapshots.push(state, performance.now());
 
       for (const player of state.players) {
         const fighter = fighters.get(player.id);
-        if (fighter) fighter.avatar.root.visible = player.alive;
+        if (!fighter) continue;
+        fighter.heading = player.ry;
+        fighter.avatar.root.visible = player.alive;
       }
     },
 
     handleEvent(event) {
       const fighter = fighters.get(event.playerId);
       if (!fighter) return;
-      const position = fighter.avatar.root.position;
+      const { position } = fighter.avatar.root;
       if (event.type === 'push') {
-        effects.pushWave(position, fighter.facing, fighter.color);
+        effects.pushWave(position, fighter.heading, fighter.color);
       } else if (event.type === 'eliminated') {
         effects.burst(position.clone().add(new THREE.Vector3(0, 1, 0)), fighter.color);
         fighter.avatar.root.visible = false;
       }
     },
 
-    update(delta) {
+    // frameTime : horodatage de l'image, sur la même base que performance.now().
+    update(delta, frameTime) {
       time += delta;
       effects.update(delta);
       if (!scene) return;
       scene.update(delta, time);
-      if (snapshots.length === 0) return;
+      const frame = snapshots.sample(frameTime);
+      if (!frame) return;
 
-      const [before, after, alpha] = sample();
+      const { from, to, alpha } = frame;
       for (const [playerId, fighter] of fighters) {
-        const to = after.players.get(playerId);
-        if (!to) continue;
-        const from = before.players.get(playerId) ?? to;
-        const { avatar } = fighter;
-        const previous = avatar.root.position.clone();
-        const x = THREE.MathUtils.lerp(from.x, to.x, alpha);
-        const y = THREE.MathUtils.lerp(from.y, to.y, alpha);
-        const z = THREE.MathUtils.lerp(from.z, to.z, alpha);
-        fighter.facing = lerpAngle(from.ry, to.ry, alpha);
-        avatar.setTransform(x, y, z, fighter.facing);
-
-        const speed = delta > 0 ? Math.hypot(x - previous.x, z - previous.z) / delta : 0;
-        const overGround = y > -0.1 && scene.isOverGround(x, z);
-        avatar.animate(delta, speed, to.grounded, overGround, time);
+        const target = to.players.get(playerId);
+        if (!target) continue;
+        moveFighter(fighter, from.players.get(playerId) ?? target, target, alpha, delta);
       }
     },
 

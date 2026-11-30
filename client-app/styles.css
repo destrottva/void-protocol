@@ -99,6 +99,19 @@ button.primary:hover:not(:disabled) {
   background: linear-gradient(90deg, var(--cyan), #9ff8ff);
 }
 
+button.ready {
+  align-self: center;
+  min-width: 14rem;
+  font-size: 1.2rem;
+}
+
+button.ready.confirmed:disabled {
+  background: rgba(57, 255, 20, 0.16);
+  border-color: #39ff14;
+  color: #b9ffac;
+  opacity: 1;
+}
+
 button.link {
   border: 0;
   background: none;

@@ -73,6 +73,7 @@ export class RoomManager {
     player.expiry = null;
     this.#attach(socket, room, player);
     this.#ensureHost(room);
+    room.tournament?.refreshReady();
     const reply = success(this.#snapshot(room, player));
     this.#broadcastRoom(room);
     return reply;
@@ -106,6 +107,7 @@ export class RoomManager {
     player.expiry = setTimeout(() => this.#removePlayer(room, player.id), RECONNECT_WINDOW_MS);
     this.#ensureHost(room);
     room.tournament.handleDisconnect(player.id);
+    room.tournament.refreshReady();
     this.#broadcastRoom(room);
   }
 
@@ -162,6 +164,15 @@ export class RoomManager {
     }
     this.#io.to(channel(room.code)).emit('tournament:phase', { phase: 'lobby' });
     this.#broadcastRoom(room);
+    return success();
+  }
+
+  ready(socket) {
+    const context = this.#context(socket);
+    if (!context) return failure('Vous n’êtes dans aucun salon.');
+    if (!context.room.tournament?.markReady(context.player.id)) {
+      return failure('La manche n’attend plus de confirmation.');
+    }
     return success();
   }
 

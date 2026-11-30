@@ -33,6 +33,8 @@ export const POINTS_BY_RANK = Object.freeze([10, 8, 6, 4, 3, 2, 1, 0]);
 
 export const TIMINGS = Object.freeze({
   rulesMs: 10_000,
+  // Attente restante quand tous les joueurs connectés sont prêts.
+  rulesReadyMs: 2_000,
   countdownFrom: 3,
   countdownStepMs: 1_000,
   scoresMs: 5_000,

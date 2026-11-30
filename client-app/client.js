@@ -43,6 +43,10 @@ const ui = createUI({
   },
   onStart: () => ask('tournament:start'),
   onReplay: () => ask('tournament:replay'),
+  onReady: async () => {
+    ui.setReadyPending(true);
+    if (!(await ask('tournament:ready'))) ui.setReadyPending(false);
+  },
   onSimulateEnd: () => ask('game:simulateEnd'),
   onToggleMute: () => ui.setMuted(audio.toggleMuted()),
   onFullscreen: () => window.desktop?.toggleFullscreen(),
@@ -151,7 +155,7 @@ function applyPhase(nextPhase) {
     case 'rules':
       leaveRound();
       gameManager.unload();
-      ui.showRules(phase);
+      ui.showRules(phase, selfId);
       break;
     case 'countdown':
     case 'playing':
@@ -267,6 +271,10 @@ network.on('tournament:phase', (nextPhase) => {
   if (session && room) applyPhase(nextPhase);
 });
 
+network.on('tournament:readyState', (status) => {
+  if (session && phase?.phase === 'rules') ui.updateReady(status, session.playerId);
+});
+
 network.on('tournament:countdown', ({ value }) => {
   if (!session || !isRoundPhase()) return;
   ui.showCountdown(value);
@@ -299,7 +307,7 @@ ui.setProfile(profile);
 ui.setMuted(audio.isMuted());
 ui.showScreen('home');
 stage.setCameraMode('menu');
-stage.start((delta) => {
-  gameManager.update(delta);
+stage.start((delta, frameTime) => {
+  gameManager.update(delta, frameTime);
   ui.tick();
 });

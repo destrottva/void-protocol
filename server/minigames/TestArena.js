@@ -6,7 +6,6 @@ import {
   consumeAction,
   createAvatarBody,
   receiveInput,
-  separateBodies,
   stepBody,
 } from './shared/avatarPhysics.js';
 
@@ -32,6 +31,7 @@ function isSupported(x, z) {
 
 class TestArenaRound {
   #fighters = new Map();
+  #reverseOrder = false;
 
   constructor(playerIds) {
     playerIds.forEach((id, index) => {
@@ -77,12 +77,14 @@ class TestArenaRound {
       }
     }
 
-    for (const fighter of alive) {
-      const { jumped } = stepBody(fighter.body, dt, isSupported);
+    // L'ordre de déplacement alterne : lors d'un face-à-face, aucun joueur n'a toujours
+    // la priorité.
+    const bodies = alive.map((fighter) => fighter.body);
+    this.#reverseOrder = !this.#reverseOrder;
+    for (const fighter of this.#reverseOrder ? alive.toReversed() : alive) {
+      const { jumped } = stepBody(fighter.body, dt, isSupported, bodies);
       if (jumped) events.push({ type: 'jump', playerId: fighter.id });
     }
-
-    separateBodies(alive.map((fighter) => fighter.body));
 
     for (const fighter of alive) {
       this.#updatePushCredit(fighter, dt);

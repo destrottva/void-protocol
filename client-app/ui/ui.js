@@ -134,6 +134,7 @@ export function createUI(handlers) {
     'btn-create': handlers.onCreate,
     'btn-copy': handlers.onCopyCode,
     'btn-start': handlers.onStart,
+    'btn-ready': handlers.onReady,
     'btn-lobby-leave': handlers.onLeave,
     'btn-podium-leave': handlers.onLeave,
     'btn-replay': handlers.onReplay,
@@ -176,6 +177,21 @@ export function createUI(handlers) {
       render,
     };
     api.tick();
+  }
+
+  // confirmed : le joueur est prêt, ou sa demande est en cours d'envoi.
+  function setReadyButton(confirmed) {
+    const button = $('btn-ready');
+    button.disabled = confirmed;
+    button.classList.toggle('confirmed', confirmed);
+    button.textContent = confirmed ? '✔ Vous êtes prêt' : 'Prêt';
+  }
+
+  function renderReady({ readyIds, playerCount }, selfId) {
+    const plural = playerCount > 1 ? 's' : '';
+    $('rules-ready').textContent =
+      `${readyIds.length} / ${playerCount} joueur${plural} prêt${plural}`;
+    setReadyButton(readyIds.includes(selfId));
   }
 
   const api = {
@@ -232,18 +248,31 @@ export function createUI(handlers) {
       updateHostControls();
     },
 
-    showRules(payload) {
+    showRules(payload, selfId) {
       currentPhase = 'rules';
       $('rules-round').textContent = roundLabel(payload.round);
       $('rules-title').textContent = payload.game.name;
       $('rules-list').replaceChildren(
         ...payload.game.rules.map((rule) => element('li', '', rule)),
       );
+      renderReady(payload.ready, selfId);
       api.showScreen('rules');
       startPhaseTimer(payload, (remaining, duration) => {
         $('rules-seconds').textContent = `Départ dans ${Math.ceil(remaining / 1000)} s`;
         $('rules-bar').style.width = `${(remaining / duration) * 100}%`;
       });
+    },
+
+    // Met à jour le compteur et le délai restant sans reconstruire l'écran des règles.
+    updateReady(status, selfId) {
+      if (currentPhase !== 'rules') return;
+      renderReady(status, selfId);
+      if (phaseTimer) phaseTimer.endsAt = performance.now() + status.remainingMs;
+      api.tick();
+    },
+
+    setReadyPending(pending) {
+      setReadyButton(pending);
     },
 
     showHud(payload, controlsHint) {

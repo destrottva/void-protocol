@@ -86,6 +86,7 @@ io.on('connection', (socket) => {
 
   onRequest('tournament:start', () => rooms.startTournament(socket));
   onRequest('tournament:replay', () => rooms.replay(socket));
+  onRequest('tournament:ready', () => rooms.ready(socket));
   onRequest('game:simulateEnd', () => rooms.simulateEnd(socket));
 
   socket.on('game:input', (payload) => {
