@@ -120,6 +120,8 @@ export function createAvatar({ color, name, isSelf }) {
   }
 
   let walkPhase = 0;
+  // Degré de couchage (0 debout, 1 allongé), lissé pour que la chute et le relevé se voient.
+  let lying = 0;
 
   return {
     root,
@@ -128,7 +130,9 @@ export function createAvatar({ color, name, isSelf }) {
       model.rotation.y = facing;
     },
     // overGround : l'anneau reste au sol sous un avatar en saut, et disparaît dans le vide.
-    animate(delta, speed, grounded, overGround, time) {
+    // stunned : l'avatar est étourdi, allongé sur le dos.
+    animate(delta, speed, grounded, overGround, time, stunned = false) {
+      lying += ((stunned ? 1 : 0) - lying) * (1 - Math.exp(-16 * delta));
       walkPhase += delta * (4 + speed * 1.5);
       const stride = grounded ? Math.min(speed / 8, 1) : 0;
       const swing = Math.sin(walkPhase) * stride * 0.85;
@@ -138,6 +142,21 @@ export function createAvatar({ color, name, isSelf }) {
       arms[1].rotation.x = grounded ? swing : -2.2;
       model.position.y = grounded ? Math.abs(Math.sin(walkPhase)) * stride * 0.1 : 0;
       model.rotation.x = 0;
+      if (lying > 0.01) {
+        // Allongé sur le dos, la tête vers l'arrière ; membres écartés.
+        model.rotation.x = -Math.PI / 2 * lying;
+        model.position.y += 0.44 * lying;
+        for (const [index, pivot] of arms.entries()) {
+          pivot.rotation.x = THREE.MathUtils.lerp(pivot.rotation.x, -2.6, lying);
+          pivot.rotation.z = (index === 0 ? 0.5 : -0.5) * lying;
+        }
+        for (const [index, pivot] of legs.entries()) {
+          pivot.rotation.x = THREE.MathUtils.lerp(pivot.rotation.x, 0, lying);
+          pivot.rotation.z = (index === 0 ? 0.25 : -0.25) * lying;
+        }
+      } else {
+        for (const pivot of [...arms, ...legs]) pivot.rotation.z = 0;
+      }
       ring.visible = overGround;
       ring.position.y = 0.04 - root.position.y;
       if (marker) marker.position.y = 3.2 + Math.sin(time * 4) * 0.1;

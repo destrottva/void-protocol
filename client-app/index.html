@@ -28,6 +28,14 @@
           <div id="color-grid" class="color-grid" role="radiogroup" aria-label="Couleur de combinaison"></div>
           <button type="submit" class="primary">Continuer</button>
         </form>
+        <details class="admin">
+          <summary>Mode admin</summary>
+          <form id="admin-form" novalidate>
+            <input id="admin-key" type="password" maxlength="128" autocomplete="off" spellcheck="false" placeholder="Clé admin">
+            <button type="submit" class="small">Activer</button>
+          </form>
+          <p id="admin-status" class="waiting" aria-live="polite"></p>
+        </details>
         <button type="button" id="btn-quit" class="link">Quitter le jeu</button>
       </div>
     </section>
@@ -58,9 +66,16 @@
         </div>
         <h3>Équipage <span id="player-count" class="count"></span></h3>
         <ul id="lobby-players" class="player-grid"></ul>
+        <button type="button" id="btn-add-bot" class="small">+ Ajouter un bot</button>
         <fieldset id="lobby-settings" class="settings">
           <label>Joueurs maximum <select id="max-players"></select></label>
           <label>Tournoi (2 manches chacun) <select id="game-count"></select></label>
+          <label id="debug-game-label" hidden>Mini-jeu forcé (admin)
+            <select id="debug-game">
+              <option value="">Rotation officielle</option>
+              <option value="test-arena">Arène de test</option>
+            </select>
+          </label>
         </fieldset>
         <button type="button" id="btn-start" class="primary">Lancer la partie</button>
         <p id="lobby-waiting" class="waiting">En attente du lancement par l’hôte…</p>
@@ -87,6 +102,14 @@
         <div id="hud-timer" class="timer"></div>
         <span id="hud-alive"></span>
       </div>
+      <div id="hud-objective" class="objective" hidden>
+        <svg id="objective-icon" viewBox="-1.3 -1.3 2.6 2.6" aria-hidden="true"><polygon id="objective-shape" points=""></polygon></svg>
+        <div>
+          <span id="objective-text"></span>
+          <strong id="objective-label"></strong>
+        </div>
+        <b id="objective-count"></b>
+      </div>
       <ul id="hud-players" class="hud-players"></ul>
       <div id="hud-spectator" class="spectator" hidden>
         <strong>SPECTATEUR</strong>
@@ -101,6 +124,17 @@
         <p id="hud-controls"></p>
       </div>
       <button type="button" id="btn-simulate" class="small discreet" hidden>Simuler fin de manche</button>
+      <aside id="debug-panel" class="debug" hidden>
+        <strong>DEBUG DE LA MAP</strong>
+        <label><input type="checkbox" id="debug-overlay"> Indices, zones d’appui, hitboxes</label>
+        <div id="debug-actions" class="debug-actions">
+          <button type="button" id="debug-pause" class="small">Pause des vagues</button>
+          <button type="button" class="small" data-debug="nextWave">Vague suivante</button>
+          <button type="button" class="small" data-debug="dropNow">Chute immédiate</button>
+          <button type="button" class="small" data-debug="resetArena">Réinitialiser la map</button>
+        </div>
+        <small>Échap : fermer</small>
+      </aside>
     </section>
 
     <section id="screen-scores" class="screen dimmed" hidden>

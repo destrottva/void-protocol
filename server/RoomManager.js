@@ -3,6 +3,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 
 import {
+  BOT_NAME_PREFIX,
   DEFAULT_GAME_COUNT,
   DEFAULT_ROOM_CAPACITY,
   MIN_PLAYERS_TO_START,
@@ -10,7 +11,7 @@ import {
   RECONNECT_WINDOW_MS,
   ROOM_CODE_LENGTH,
 } from './config.js';
-import { Tournament } from './minigames/GameManager.js';
+import { Tournament, gamesForRoom } from './minigames/GameManager.js';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
@@ -20,6 +21,9 @@ const failure = (error) => ({ ok: false, error });
 export class RoomManager {
   #io;
   #rooms = new Map();
+  // Connexions ayant fourni la clé admin. Hors de socket.data, qui est réinitialisé à
+  // chaque départ de salon.
+  #admins = new WeakSet();
 
   constructor(io) {
     this.#io = io;
@@ -27,6 +31,10 @@ export class RoomManager {
 
   get roomCount() {
     return this.#rooms.size;
+  }
+
+  setAdmin(socket) {
+    this.#admins.add(socket);
   }
 
   create(socket, profile) {
@@ -37,6 +45,7 @@ export class RoomManager {
       hostId: null,
       maxPlayers: DEFAULT_ROOM_CAPACITY,
       gameCount: DEFAULT_GAME_COUNT,
+      debugGame: null,
       players: new Map(),
       tournament: null,
     };
@@ -116,6 +125,9 @@ export class RoomManager {
     if (context.error) return failure(context.error);
     const { room } = context;
     if (room.tournament) return failure('Les réglages se changent dans le lobby.');
+    if (settings.debugGame !== undefined && !this.#admins.has(socket)) {
+      return failure('Réservé aux administrateurs.');
+    }
     if (settings.maxPlayers !== undefined && settings.maxPlayers < room.players.size) {
       return failure(`${room.players.size} joueurs sont déjà présents.`);
     }
@@ -133,12 +145,14 @@ export class RoomManager {
 
     room.tournament = new Tournament({
       gameCount: room.gameCount,
+      games: gamesForRoom(room.debugGame),
       getPlayers: () =>
         [...room.players.values()].map((player) => ({
           id: player.id,
           name: player.name,
           color: player.color,
-          connected: player.socket !== null,
+          connected: player.bot || player.socket !== null,
+          bot: player.bot,
         })),
       broadcast: (event, payload) => this.#io.to(channel(room.code)).emit(event, payload),
       onScoresChanged: () => this.#broadcastRoom(room),
@@ -158,7 +172,7 @@ export class RoomManager {
     room.tournament = null;
     // Dans le lobby, aucune place n'est réservée.
     for (const player of [...room.players.values()]) {
-      if (player.socket) continue;
+      if (player.socket || player.bot) continue;
       clearTimeout(player.expiry);
       room.players.delete(player.id);
     }
@@ -172,6 +186,54 @@ export class RoomManager {
     if (!context) return failure('Vous n’êtes dans aucun salon.');
     if (!context.room.tournament?.markReady(context.player.id)) {
       return failure('La manche n’attend plus de confirmation.');
+    }
+    return success();
+  }
+
+  // Les bots sont gérés par l'hôte, dans le lobby.
+  addBot(socket) {
+    const context = this.#hostContext(socket);
+    if (context.error) return failure(context.error);
+    const { room } = context;
+    if (room.tournament) return failure('Les bots se gèrent dans le lobby.');
+    if (room.players.size >= room.maxPlayers) return failure('Ce salon est complet.');
+
+    const usedNames = new Set([...room.players.values()].map((player) => player.name));
+    let number = 1;
+    while (usedNames.has(`${BOT_NAME_PREFIX}${number}`)) number += 1;
+    const taken = new Set([...room.players.values()].map((player) => player.color));
+    const bot = {
+      id: randomUUID(),
+      token: randomUUID(),
+      name: `${BOT_NAME_PREFIX}${number}`,
+      color: PLAYER_COLORS.find((candidate) => !taken.has(candidate)) ?? PLAYER_COLORS[0],
+      socket: null,
+      expiry: null,
+      bot: true,
+    };
+    room.players.set(bot.id, bot);
+    this.#broadcastRoom(room);
+    return success();
+  }
+
+  removeBot(socket, playerId) {
+    const context = this.#hostContext(socket);
+    if (context.error) return failure(context.error);
+    const { room } = context;
+    if (room.tournament) return failure('Les bots se gèrent dans le lobby.');
+    if (!room.players.get(playerId)?.bot) return failure('Ce joueur n’est pas un bot.');
+    room.players.delete(playerId);
+    this.#broadcastRoom(room);
+    return success();
+  }
+
+  // Action de debug de la manche en cours, réservée aux administrateurs.
+  debug(socket, action) {
+    if (!this.#admins.has(socket)) return failure('Réservé aux administrateurs.');
+    const context = this.#context(socket);
+    if (!context) return failure('Vous n’êtes dans aucun salon.');
+    if (!context.room.tournament?.debug(action)) {
+      return failure('Action indisponible pour cette manche.');
     }
     return success();
   }
@@ -210,6 +272,7 @@ export class RoomManager {
       color: taken.has(color) ? PLAYER_COLORS.find((candidate) => !taken.has(candidate)) : color,
       socket: null,
       expiry: null,
+      bot: false,
     };
     room.players.set(player.id, player);
     this.#attach(socket, room, player);
@@ -232,7 +295,8 @@ export class RoomManager {
     room.players.delete(playerId);
     room.tournament?.removePlayer(playerId);
 
-    if (room.players.size === 0) {
+    // Un salon sans humain est détruit, même s'il reste des bots.
+    if ([...room.players.values()].every((remaining) => remaining.bot)) {
       room.tournament?.dispose();
       this.#rooms.delete(room.code);
       return;
@@ -271,11 +335,13 @@ export class RoomManager {
       inTournament: room.tournament !== null,
       maxPlayers: room.maxPlayers,
       gameCount: room.gameCount,
+      debugGame: room.debugGame,
       players: [...room.players.values()].map((player) => ({
         id: player.id,
         name: player.name,
         color: player.color,
-        connected: player.socket !== null,
+        connected: player.bot || player.socket !== null,
+        bot: player.bot,
         ...(room.tournament?.getTotals(player.id) ?? { score: 0, eliminations: 0 }),
       })),
     };

@@ -2,6 +2,9 @@
 // nettoyée, ou null si le message est invalide.
 
 import {
+  ADMIN_KEY_MAX_LENGTH,
+  DEBUG_ACTIONS,
+  DEV_GAME_IDS,
   MAX_GAME_COUNT,
   MAX_ROOM_CAPACITY,
   MIN_GAME_COUNT,
@@ -73,7 +76,30 @@ export function parseSettings(payload) {
     if (!isIntegerBetween(payload.gameCount, MIN_GAME_COUNT, MAX_GAME_COUNT)) return null;
     settings.gameCount = payload.gameCount;
   }
+  if (payload.debugGame !== undefined) {
+    if (payload.debugGame !== null && !DEV_GAME_IDS.includes(payload.debugGame)) return null;
+    settings.debugGame = payload.debugGame;
+  }
   return Object.keys(settings).length > 0 ? settings : null;
+}
+
+export function parseBotRemoval(payload) {
+  if (!isPlainObject(payload)) return null;
+  const { playerId } = payload;
+  if (typeof playerId !== 'string' || !IDENTIFIER_PATTERN.test(playerId)) return null;
+  return { playerId };
+}
+
+export function parseAdminLogin(payload) {
+  if (!isPlainObject(payload)) return null;
+  const { key } = payload;
+  if (typeof key !== 'string' || key.length === 0 || key.length > ADMIN_KEY_MAX_LENGTH) return null;
+  return { key };
+}
+
+export function parseDebug(payload) {
+  if (!isPlainObject(payload)) return null;
+  return DEBUG_ACTIONS.includes(payload.action) ? { action: payload.action } : null;
 }
 
 export function parseInput(payload) {

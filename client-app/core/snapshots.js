@@ -55,6 +55,8 @@ export function createSnapshotBuffer() {
       if (snapshots.at(-1)?.time >= state.timeMs) snapshots.pop();
       snapshots.push({
         time: state.timeMs,
+        // État propre au mini-jeu (absent pour certains mini-jeux).
+        game: state.game ?? null,
         players: new Map(state.players.map((player) => [player.id, player])),
       });
       if (snapshots.length > MAX_SNAPSHOTS) snapshots.shift();

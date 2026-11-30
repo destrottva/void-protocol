@@ -2,16 +2,22 @@
 // et interpole les états reçus du serveur.
 //
 // Contrat d'un module de mini-jeu :
-//   { id, controlsHint, createScene(setup) -> { group, update(delta, time), isOverGround(x, z) } }
+//   { id, controlsHint, createScene(setup) -> { group, update(delta, time, game), isOverGround(x, z) } }
+// En option : pushStyle ('electric'), et pour la scène hud(game) -> infos d'objectif du HUD
+// et setDebug(enabled). `game` est l'état propre au mini-jeu (game:state.game), ou null.
 
 import { createSnapshotBuffer } from '../core/snapshots.js';
 import { createAvatar } from '../engine/avatar.js';
 import { disposeObject } from '../engine/dispose.js';
 import { createEffects } from '../engine/effects.js';
 import * as THREE from '../engine/three.js';
+import holographicProtocols from './HolographicProtocols.js';
 import testArena from './TestArena.js';
 
-const MINI_GAMES = new Map([testArena].map((game) => [game.id, game]));
+// Tous les mini-jeux que le client sait afficher, y compris ceux réservés à l'admin :
+// le serveur décide de ce qui est joué.
+const MINI_GAMES = new Map([holographicProtocols, testArena].map((game) => [game.id, game]));
+const HITBOX_COLOR = '#39ff14';
 
 // Vitesses de lissage (par seconde) de l'orientation et de l'allure de marche.
 const TURN_RATE = 14;
@@ -31,6 +37,7 @@ export function createGameManager(stage) {
   let scene = null;
   let module = null;
   let time = 0;
+  let debug = false;
 
   stage.setTargetLocator((playerId) => fighters.get(playerId)?.avatar.root.position ?? null);
 
@@ -66,12 +73,37 @@ export function createGameManager(stage) {
 
     avatar.setTransform(x, y, z, fighter.facing);
     const overGround = y > -0.1 && scene.isOverGround(x, z);
-    avatar.animate(delta, fighter.speed, to.grounded, overGround, time);
+    avatar.animate(delta, fighter.speed, to.grounded, overGround, time, (to.stun ?? 0) > 0);
+  }
+
+  // Cylindre de collision d'un avatar (rayon 0,55, hauteur 1,8), visible en mode debug.
+  function setHitbox(fighter, visible) {
+    if (visible && !fighter.hitbox) {
+      fighter.hitbox = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.55, 0.55, 1.8, 20, 1, true),
+        new THREE.MeshBasicMaterial({ color: HITBOX_COLOR, wireframe: true, toneMapped: false }),
+      );
+      fighter.hitbox.position.y = 0.9;
+      fighter.avatar.root.add(fighter.hitbox);
+    }
+    if (fighter.hitbox) fighter.hitbox.visible = visible;
   }
 
   return {
     get controlsHint() {
       return module?.controlsHint ?? '';
+    },
+
+    // Infos d'objectif du HUD (forme cible, décompte), ou null.
+    hudInfo(state) {
+      return scene?.hud?.(state?.game ?? null) ?? null;
+    },
+
+    // Mode debug : indices et zones d'appui de la scène, cylindres de collision.
+    setDebug(enabled) {
+      debug = enabled;
+      scene?.setDebug?.(enabled);
+      for (const fighter of fighters.values()) setHitbox(fighter, enabled);
     },
 
     load({ gameId, setup, players, selfId }) {
@@ -96,8 +128,10 @@ export function createGameManager(stage) {
           heading: 0,
           facing: null,
           speed: 0,
+          hitbox: null,
         });
       }
+      this.setDebug(debug);
     },
 
     pushState(state) {
@@ -118,6 +152,9 @@ export function createGameManager(stage) {
       const { position } = fighter.avatar.root;
       if (event.type === 'push') {
         effects.pushWave(position, fighter.heading, fighter.color);
+        if (module.pushStyle === 'electric') effects.lightning(position, fighter.heading, '#9ff6ff');
+      } else if (event.type === 'stun') {
+        effects.sparks(position, '#fff6a0');
       } else if (event.type === 'eliminated') {
         effects.burst(position.clone().add(new THREE.Vector3(0, 1, 0)), fighter.color);
         fighter.avatar.root.visible = false;
@@ -129,8 +166,8 @@ export function createGameManager(stage) {
       time += delta;
       effects.update(delta);
       if (!scene) return;
-      scene.update(delta, time);
       const frame = snapshots.sample(frameTime);
+      scene.update(delta, time, frame?.to.game ?? null);
       if (!frame) return;
 
       const { from, to, alpha } = frame;

@@ -78,6 +78,32 @@ export function createAudio() {
       tone({ from: 520, to: 45, duration: 0.7, type: 'sawtooth', volume: 0.4 * v });
       noise({ from: 900, to: 90, duration: 0.6, volume: 0.6 * v });
     },
+    // Protocoles Holographiques.
+    waveStart: (v) => {
+      [440, 660, 880].forEach((frequency, index) => {
+        tone({ from: frequency, duration: 0.25, type: 'triangle', volume: 0.45 * v, delay: index * 0.07 });
+      });
+    },
+    waveTick: (v) => tone({ from: 560, duration: 0.14, type: 'square', volume: 0.3 * v }),
+    tilesFall: (v) => {
+      tone({ from: 300, to: 38, duration: 1.1, type: 'sawtooth', volume: 0.45 * v });
+      noise({ from: 700, to: 60, duration: 1.1, volume: 0.7 * v });
+    },
+    tilesRise: (v) => {
+      tone({ from: 90, to: 420, duration: 0.55, type: 'triangle', volume: 0.4 * v });
+      noise({ from: 200, to: 1400, duration: 0.5, volume: 0.25 * v });
+    },
+    tilesVanish: (v) => {
+      for (let i = 0; i < 6; i += 1) {
+        noise({ from: 4200, to: 700, duration: 0.18, volume: 0.45 * v, delay: 0.2 + i * 0.06 });
+      }
+      tone({ from: 1400, to: 160, duration: 0.5, type: 'square', volume: 0.2 * v, delay: 0.2 });
+    },
+    stun: (v) => {
+      noise({ from: 5200, to: 900, duration: 0.3, volume: 0.6 * v });
+      tone({ from: 90, to: 880, duration: 0.12, type: 'sawtooth', volume: 0.35 * v });
+      tone({ from: 880, to: 70, duration: 0.2, type: 'square', volume: 0.25 * v, delay: 0.1 });
+    },
     roundWin: (v) => {
       [523, 659, 784].forEach((frequency, index) => {
         tone({ from: frequency, duration: 0.2, type: 'triangle', volume: 0.5 * v, delay: index * 0.1 });

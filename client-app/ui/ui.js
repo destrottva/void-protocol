@@ -1,5 +1,6 @@
 // Interface HTML. Les textes venant du réseau sont toujours insérés avec textContent.
 
+import { SHAPES, svgPoints } from '../engine/shapes.js';
 import { PLAYER_COLORS } from './colors.js';
 
 const MIN_CAPACITY = 3;
@@ -59,6 +60,10 @@ export function createUI(handlers) {
   let leaveTimeout = null;
   let hudSignature = '';
   let isHost = false;
+  let isAdmin = false;
+  let lobbyFull = false;
+  let debugPaused = false;
+  let objectiveKey = '';
   let canSimulateEnd = false;
   let currentPhase = '';
   // Attente de connexion en cours (null une fois connecté).
@@ -169,7 +174,31 @@ export function createUI(handlers) {
     event.target.blur();
   });
 
+  $('debug-game').addEventListener('change', (event) => {
+    handlers.onSettings({ debugGame: event.target.value || null });
+    event.target.blur();
+  });
+
+  $('admin-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const key = $('admin-key').value;
+    if (key) handlers.onAdminLogin(key);
+    $('admin-key').value = '';
+  });
+
+  $('debug-overlay').addEventListener('change', (event) => {
+    handlers.onDebugOverlay(event.target.checked);
+    event.target.blur();
+  });
+  $('debug-pause').addEventListener('click', () => {
+    handlers.onDebugAction(debugPaused ? 'resume' : 'pause');
+  });
+  for (const button of $('debug-actions').querySelectorAll('[data-debug]')) {
+    button.addEventListener('click', () => handlers.onDebugAction(button.dataset.debug));
+  }
+
   const clicks = {
+    'btn-add-bot': handlers.onAddBot,
     'btn-quit': handlers.onQuitApp,
     'btn-back': handlers.onBack,
     'btn-create': handlers.onCreate,
@@ -209,6 +238,25 @@ export function createUI(handlers) {
     $('btn-replay').hidden = !isHost;
     $('podium-waiting').hidden = isHost;
     $('btn-simulate').hidden = !(isHost && canSimulateEnd && currentPhase === 'playing');
+    $('btn-add-bot').hidden = !isHost || lobbyFull;
+    $('debug-game-label').hidden = !isAdmin;
+  }
+
+  // Objectif de vague : forme cible et décompte. info vaut null hors des mini-jeux qui en ont.
+  function renderObjective(info) {
+    $('hud-objective').hidden = !info;
+    if (!info) {
+      objectiveKey = '';
+      return;
+    }
+    $('objective-text').textContent = info.text;
+    $('objective-label').textContent = info.label ?? '';
+    $('objective-count').textContent = info.seconds === null || info.seconds === undefined ? '' : String(info.seconds);
+    const key = info.shape ?? '';
+    if (key === objectiveKey) return;
+    objectiveKey = key;
+    $('objective-shape').setAttribute('points', info.shape ? svgPoints(info.shape) : '');
+    $('hud-objective').style.setProperty('--shape', info.shape ? SHAPES[info.shape].color : '');
   }
 
   function startPhaseTimer(payload, render) {
@@ -264,6 +312,27 @@ export function createUI(handlers) {
       updateHostControls();
     },
 
+    // Active les outils d'administration (sélecteur de mini-jeu, panneau de debug).
+    setAdmin(value, message = '') {
+      isAdmin = value;
+      $('admin-status').textContent = message;
+      if (!value) api.showDebugPanel(false);
+      updateHostControls();
+    },
+
+    showDebugPanel(open) {
+      $('debug-panel').hidden = !open;
+    },
+
+    isDebugPanelOpen: () => !$('debug-panel').hidden,
+
+    // hasGame : la manche expose des actions de debug côté serveur ; paused : vagues en pause.
+    updateDebugPanel({ hasGame, paused }) {
+      debugPaused = paused;
+      $('debug-actions').hidden = !hasGame;
+      $('debug-pause').textContent = paused ? 'Reprendre les vagues' : 'Pause des vagues';
+    },
+
     renderLobby(room, selfId) {
       $('lobby-code').textContent = room.code;
       $('player-count').textContent = `${room.players.length} / ${room.maxPlayers}`;
@@ -273,6 +342,15 @@ export function createUI(handlers) {
         item.style.setProperty('--player', player.color);
         item.append(playerTag(player, selfId));
         if (player.id === room.hostId) item.append(element('small', 'badge host', 'hôte'));
+        if (player.bot) {
+          item.append(element('small', 'badge', 'bot'));
+          if (room.hostId === selfId) {
+            const remove = element('button', 'small danger bot-remove', 'Retirer');
+            remove.type = 'button';
+            remove.addEventListener('click', () => handlers.onRemoveBot(player.id));
+            item.append(remove);
+          }
+        }
         return item;
       });
       for (let i = room.players.length; i < room.maxPlayers; i += 1) {
@@ -285,6 +363,8 @@ export function createUI(handlers) {
         option.disabled = Number(option.value) < room.players.length;
       }
       $('game-count').value = String(room.gameCount);
+      $('debug-game').value = room.debugGame ?? '';
+      lobbyFull = room.players.length >= room.maxPlayers;
       isHost = room.hostId === selfId;
       updateHostControls();
     },
@@ -327,7 +407,8 @@ export function createUI(handlers) {
       updateHostControls();
     },
 
-    updateHud({ timeLeftMs, aliveCount, cooldown, spectating, followedName, players }) {
+    updateHud({ timeLeftMs, aliveCount, cooldown, spectating, followedName, players, objective }) {
+      renderObjective(objective ?? null);
       $('hud-timer').textContent = formatTime(timeLeftMs);
       $('hud-alive').textContent = `En vie : ${aliveCount}`;
       $('hud-cooldown').style.width = `${(1 - cooldown) * 100}%`;

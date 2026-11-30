@@ -14,7 +14,7 @@ const BINDINGS = {
   KeyE: 'action',
 };
 
-const UI_SELECTOR = 'button, input, select, label, .panel';
+const UI_SELECTOR = 'button, input, select, label, .panel, .debug';
 
 export function createInput({ onChange, onActionPress }) {
   const pressed = new Set();
