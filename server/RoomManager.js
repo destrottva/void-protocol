@@ -3,7 +3,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
 
 import {
-  BOT_NAME_PREFIX,
+  BOT_NAMES,
+  BOT_PREFIX,
   DEFAULT_GAME_MODE,
   DEFAULT_ROOM_CAPACITY,
   DEFAULT_TOURNAMENT_LENGTH,
@@ -61,7 +62,12 @@ export class RoomManager {
     const room = this.#rooms.get(code);
     if (!room) return failure(`Aucun salon avec le code ${code}.`);
     if (room.tournament) return failure('Une partie est en cours dans ce salon.');
-    if (room.players.size >= room.maxPlayers) return failure('Ce salon est complet.');
+    if (room.players.size >= room.maxPlayers) {
+      // Un joueur est prioritaire sur les bots : il prend la place du dernier ajouté.
+      const bot = lastBot(room);
+      if (!bot) return failure('Ce salon est complet.');
+      room.players.delete(bot.id);
+    }
     return this.#addPlayer(socket, room, profile);
   }
 
@@ -199,14 +205,16 @@ export class RoomManager {
     if (room.tournament) return failure('Les bots se gèrent dans le lobby.');
     if (room.players.size >= room.maxPlayers) return failure('Ce salon est complet.');
 
+    // Il y a toujours un pseudo libre : un salon compte au plus 7 bots.
     const usedNames = new Set([...room.players.values()].map((player) => player.name));
-    let number = 1;
-    while (usedNames.has(`${BOT_NAME_PREFIX}${number}`)) number += 1;
+    const name = BOT_NAMES.map((candidate) => `${BOT_PREFIX} ${candidate}`).find(
+      (candidate) => !usedNames.has(candidate),
+    );
     const taken = new Set([...room.players.values()].map((player) => player.color));
     const bot = {
       id: randomUUID(),
       token: randomUUID(),
-      name: `${BOT_NAME_PREFIX}${number}`,
+      name,
       color: PLAYER_COLORS.find((candidate) => !taken.has(candidate)) ?? PLAYER_COLORS[0],
       socket: null,
       expiry: null,
@@ -217,13 +225,15 @@ export class RoomManager {
     return success();
   }
 
-  removeBot(socket, playerId) {
+  // Retire le bot ajouté en dernier.
+  removeBot(socket) {
     const context = this.#hostContext(socket);
     if (context.error) return failure(context.error);
     const { room } = context;
     if (room.tournament) return failure('Les bots se gèrent dans le lobby.');
-    if (!room.players.get(playerId)?.bot) return failure('Ce joueur n’est pas un bot.');
-    room.players.delete(playerId);
+    const bot = lastBot(room);
+    if (!bot) return failure('Il n’y a aucun bot à retirer.');
+    room.players.delete(bot.id);
     this.#broadcastRoom(room);
     return success();
   }
@@ -361,6 +371,11 @@ export class RoomManager {
   #broadcastRoom(room) {
     this.#io.to(channel(room.code)).emit('room:state', this.#roomState(room));
   }
+}
+
+// Les joueurs sont rangés dans leur ordre d'arrivée.
+function lastBot(room) {
+  return [...room.players.values()].findLast((player) => player.bot);
 }
 
 function channel(code) {

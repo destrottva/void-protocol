@@ -19,6 +19,8 @@ const IDENTIFIER_PATTERN = /^[0-9a-f-]{36}$/;
 // Tangage maximal du regard, en radians.
 const MAX_PITCH = 1.5;
 const GAME_IDS = new Set(MINI_GAMES.map((game) => game.id));
+// Préfixe réservé aux bots, quelles que soient la casse, les espaces et la répétition.
+const BOT_PREFIX_PATTERN = /^(?:\s*\[\s*bot\s*\])+/i;
 
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -31,9 +33,11 @@ function isIntegerBetween(value, min, max) {
 export function sanitizeName(value) {
   if (typeof value !== 'string') return null;
   const cleaned = value
-    .normalize('NFC')
+    // NFKC ramène aussi les crochets et lettres pleine largeur à leur forme simple.
+    .normalize('NFKC')
     .replace(/[\p{C}]/gu, '')
     .replace(/\s+/g, ' ')
+    .replace(BOT_PREFIX_PATTERN, '')
     .trim();
   const truncated = Array.from(cleaned).slice(0, NAME_MAX_LENGTH).join('').trim();
   return truncated.length > 0 ? truncated : null;
@@ -99,13 +103,6 @@ export function parseSettings(payload) {
     settings.selectedGames = [...payload.selectedGames];
   }
   return Object.keys(settings).length > 0 ? settings : null;
-}
-
-export function parseBotRemoval(payload) {
-  if (!isPlainObject(payload)) return null;
-  const { playerId } = payload;
-  if (typeof playerId !== 'string' || !IDENTIFIER_PATTERN.test(playerId)) return null;
-  return { playerId };
 }
 
 export function parseAdminLogin(payload) {

@@ -7,6 +7,8 @@ const MIN_CAPACITY = 3;
 const MAX_CAPACITY = 8;
 // Même liste que TOURNAMENT_LENGTHS dans server/config.js.
 const TOURNAMENT_LENGTHS = [3, 5, 7];
+// Préfixe des pseudos de bots (BOT_PREFIX côté serveur), interdit aux joueurs.
+const BOT_PREFIX_PATTERN = /^\[\s*bot\s*\]/i;
 const CODE_PATTERN = /^[A-Z]{4}$/;
 // Attente sans réponse au-delà de laquelle le bandeau de réveil s'affiche, puis au-delà
 // de laquelle le serveur est annoncé injoignable.
@@ -170,7 +172,6 @@ export function createUI(handlers) {
   // Avancement de la manche affichée, rappelé par le briefing.
   let hudRound = null;
   let isHost = false;
-  let lobbyFull = false;
   let debugPaused = false;
   let objectiveKey = '';
   let canSimulateEnd = false;
@@ -257,6 +258,11 @@ export function createUI(handlers) {
       $('name-input').focus();
       return;
     }
+    if (BOT_PREFIX_PATTERN.test(name.normalize('NFKC'))) {
+      api.toast('Le préfixe [BOT] est réservé aux bots.');
+      $('name-input').focus();
+      return;
+    }
     handlers.onContinue({ name, color: selectedColor });
   });
 
@@ -314,6 +320,7 @@ export function createUI(handlers) {
 
   const clicks = {
     'btn-add-bot': handlers.onAddBot,
+    'btn-remove-bot': handlers.onRemoveBot,
     'btn-quit': handlers.onQuitApp,
     'btn-back': handlers.onBack,
     'btn-create': handlers.onCreate,
@@ -353,7 +360,7 @@ export function createUI(handlers) {
     $('btn-replay').hidden = !isHost;
     $('podium-waiting').hidden = isHost;
     $('btn-simulate').hidden = !(isHost && canSimulateEnd && currentPhase === 'playing');
-    $('btn-add-bot').hidden = !isHost || lobbyFull;
+    $('bot-buttons').hidden = !isHost;
   }
 
   // Panneau « Configuration de la partie » : le même pour tous, modifiable par l'hôte.
@@ -500,15 +507,6 @@ export function createUI(handlers) {
         item.style.setProperty('--player', player.color);
         item.append(playerTag(player, selfId));
         if (player.id === room.hostId) item.append(element('small', 'badge host', 'hôte'));
-        if (player.bot) {
-          item.append(element('small', 'badge', 'bot'));
-          if (room.hostId === selfId) {
-            const remove = element('button', 'small danger bot-remove', 'Retirer');
-            remove.type = 'button';
-            remove.addEventListener('click', () => handlers.onRemoveBot(player.id));
-            item.append(remove);
-          }
-        }
         return item;
       });
       for (let i = room.players.length; i < room.maxPlayers; i += 1) {
@@ -521,7 +519,8 @@ export function createUI(handlers) {
         option.disabled = Number(option.value) < room.players.length;
       }
       renderSettings(room);
-      lobbyFull = room.players.length >= room.maxPlayers;
+      $('btn-add-bot').disabled = room.players.length >= room.maxPlayers;
+      $('btn-remove-bot').disabled = !room.players.some((player) => player.bot);
       isHost = room.hostId === selfId;
       updateHostControls();
     },

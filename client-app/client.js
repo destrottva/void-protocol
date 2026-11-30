@@ -55,7 +55,7 @@ const ui = createUI({
   },
   onSimulateEnd: () => ask('game:simulateEnd'),
   onAddBot: () => ask('room:addBot'),
-  onRemoveBot: (playerId) => ask('room:removeBot', { playerId }),
+  onRemoveBot: () => ask('room:removeBot'),
   onAdminLogin: (key) => loginAdmin(key, { manual: true }),
   onDebugAction: (action) => ask('game:debug', { action }),
   onDebugOverlay: (enabled) => gameManager.setDebug(enabled && isAdmin),

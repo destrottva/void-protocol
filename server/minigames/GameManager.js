@@ -208,7 +208,9 @@ export class Tournament {
   refreshReady() {
     if (this.#phase !== 'rules') return;
     const { readyIds, playerCount } = this.#readyStatus();
-    const everyoneReady = playerCount > 0 && readyIds.length === playerCount;
+    // Sans aucun humain connecté, les bots seuls ne raccourcissent pas l'attente.
+    const anyHuman = this.#getPlayers().some((player) => player.connected && !player.bot);
+    const everyoneReady = anyHuman && readyIds.length === playerCount;
     if (everyoneReady && this.#phaseEndsAt - Date.now() > TIMINGS.rulesReadyMs) {
       this.#phaseEndsAt = Date.now() + TIMINGS.rulesReadyMs;
       this.#scheduleCountdown(TIMINGS.rulesReadyMs);
@@ -288,11 +290,13 @@ export class Tournament {
     this.#timer = setTimeout(() => this.#startCountdown(), delayMs);
   }
 
-  // Seuls les joueurs humains connectés comptent : les bots sont toujours prêts.
+  // Les joueurs connectés comptent tous, et les bots sont prêts d'office.
   #readyStatus() {
-    const connected = this.#getPlayers().filter((player) => player.connected && !player.bot);
+    const connected = this.#getPlayers().filter((player) => player.connected);
     return {
-      readyIds: connected.filter((player) => this.#ready.has(player.id)).map((player) => player.id),
+      readyIds: connected
+        .filter((player) => player.bot || this.#ready.has(player.id))
+        .map((player) => player.id),
       playerCount: connected.length,
     };
   }

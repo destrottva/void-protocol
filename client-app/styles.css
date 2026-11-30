@@ -1052,11 +1052,8 @@ details.admin input {
   color: var(--muted);
 }
 
-#btn-add-bot {
-  align-self: flex-start;
-}
-
-.player-grid li .bot-remove {
-  margin-left: auto;
-  padding: 0.2em 0.6em;
+.bot-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }

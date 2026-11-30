@@ -9,7 +9,6 @@ import { DEFAULT_PORT } from './config.js';
 import { RoomManager } from './RoomManager.js';
 import {
   parseAdminLogin,
-  parseBotRemoval,
   parseDebug,
   parseInput,
   parseJoin,
@@ -113,10 +112,7 @@ io.on('connection', (socket) => {
 
   onRequest('room:addBot', () => rooms.addBot(socket));
 
-  onRequest('room:removeBot', (payload) => {
-    const request = parseBotRemoval(payload);
-    return request ? rooms.removeBot(socket, request.playerId) : INVALID;
-  });
+  onRequest('room:removeBot', () => rooms.removeBot(socket));
 
   onRequest('admin:login', (payload) => {
     const request = parseAdminLogin(payload);

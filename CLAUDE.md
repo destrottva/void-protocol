@@ -159,12 +159,18 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 
 ### Bots
 
-- L'hôte ajoute ou retire des bots **dans le lobby** (boutons « Ajouter un bot » et
-  « Retirer »). Un bot occupe une place (capacité de 3 à 8 joueurs), s'appelle `BOT-n` et
-  prend la première couleur libre.
+- L'hôte ajoute ou retire des bots **dans le lobby** (boutons « + Ajouter un Bot » et
+  « - Retirer un Bot », qui retire le dernier ajouté). Un bot occupe une place (capacité de
+  3 à 8 joueurs) et prend la première couleur libre.
+- Pseudo : `[BOT] ` suivi du premier nom libre de la liste `NEXUS`, `VEX`, `ORION`, `KORA`,
+  `NOVA`, `ATLAS`, `LYRA`, `ZEPHYR`. Le préfixe `[BOT]` est interdit aux joueurs : le client le
+  refuse et le serveur le retire.
+- Quand un salon est complet et contient des bots, un joueur qui arrive prend la place du
+  dernier bot au lieu d'être refusé.
 - Un bot est toujours connecté, n'est jamais hôte, reçoit des points et figure dans les
   scores et le podium. Il reste dans le salon après « Rejouer ».
-- Les bots ne comptent pas dans le compteur « Prêt » (seuls les humains connectés comptent).
+- Dans un mini-jeu, un bot compte comme un joueur (formule et tours de Chasseur compris).
+- Un bot est prêt d'office sur l'écran des règles et figure dans le compteur « Prêt ».
 - Un bot n'envoie que des intentions de déplacement, comme un humain : le serveur les
   décide (méthode optionnelle `botInput` de la manche, 6 décisions par seconde). Un mini-jeu
   sans `botInput` a des bots immobiles.
@@ -212,8 +218,9 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
   `3, 2, 1, GO` → manche → tableau des scores (5 s). Après la dernière manche : podium final.
 - **Bouton « Prêt »** (écran des règles) : chaque joueur se déclare prêt et tous voient le
   compteur (`2 / 4 joueurs prêts`).
-  - Seuls les joueurs humains connectés comptent (jamais les bots). Dès qu'ils sont tous prêts (même seul), l'attente
-    restante passe à **2 s**.
+  - Les joueurs connectés comptent tous, bots compris, et les bots sont prêts d'office. Dès
+    que tous les humains sont prêts (même seul), l'attente restante passe à **2 s**. Sans
+    aucun humain connecté, elle n'est pas raccourcie.
   - La confirmation ne s'annule pas. Elle est remise à zéro à chaque écran des règles et
     conservée si le joueur se reconnecte pendant ce même écran.
   - Le départ ou la déconnexion du dernier joueur non prêt raccourcit aussi l'attente.
@@ -404,7 +411,7 @@ le sas ; les **Chasseurs** tirent depuis la baie vitrée.
   rotation si N ≤ 5, 2 si N ≥ 6. L'ordre de passage est tiré au sort et chacun passe
   Chasseur au moins une fois. Si N = 7, le dernier duo est complété par tirage au sort, et
   tout ce que fait le joueur désigné deux fois compte.
-- Seul : 2 rotations, sans adversaire simulé. D'abord en Fuyard sans Chasseur, puis en
+- Seul (sans bot) : 2 rotations, sans adversaire simulé. D'abord en Fuyard sans Chasseur, puis en
   Chasseur, tir libre jusqu'à la fin du temps.
 
 **Hangar** (`HangarMap.js`, envoyé au client : les obstacles affichés sont ceux des
@@ -495,7 +502,7 @@ Pour `room:create`, `room:join` et `room:rejoin`, la réussite renvoie
 | `room:leave` | C → S | aucune | Quitter le salon |
 | `room:settings` | C → S | `{ maxPlayers?, mode?, gameCount?, selectedGames? }` : `mode` vaut `tournament` ou `custom`, `gameCount` 3, 5 ou 7, `selectedGames` une liste d'identifiants connus sans doublon (vide permis) | Réglages (hôte, lobby) |
 | `room:addBot` | C → S | aucune | Ajouter un bot (hôte, lobby, salon non complet) |
-| `room:removeBot` | C → S | `{ playerId }` | Retirer un bot (hôte, lobby) |
+| `room:removeBot` | C → S | aucune | Retirer le dernier bot ajouté (hôte, lobby) |
 | `admin:login` | C → S | `{ key }` | Activer le mode admin pour cette connexion. Réponse `{ ok: true, admin: true }` |
 | `game:debug` | C → S | `{ action }` | Action de debug de la manche (admin) : `pause`, `resume`, `nextWave`, `dropNow`, `resetArena` |
 | `tournament:start` | C → S | aucune | Lancer le tournoi (hôte) |

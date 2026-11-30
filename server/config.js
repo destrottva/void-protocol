@@ -38,7 +38,7 @@ export const POINTS_BY_RANK = Object.freeze([10, 8, 6, 4, 3, 2, 1, 0]);
 
 export const TIMINGS = Object.freeze({
   rulesMs: 10_000,
-  // Attente restante quand tous les joueurs connectés sont prêts.
+  // Attente restante quand tous les joueurs connectés sont prêts (les bots le sont d'office).
   rulesReadyMs: 2_000,
   countdownFrom: 3,
   countdownStepMs: 1_000,
@@ -54,4 +54,9 @@ export const ADMIN_KEY_MAX_LENGTH = 128;
 
 // Bots : nombre de pas de simulation entre deux décisions (30 / 5 = 6 décisions par seconde).
 export const BOT_THINK_TICKS = 5;
-export const BOT_NAME_PREFIX = 'BOT-';
+// Bots : pseudos attribués dans cet ordre, précédés du préfixe interdit aux joueurs (même
+// préfixe dans client-app/ui/ui.js).
+export const BOT_PREFIX = '[BOT]';
+export const BOT_NAMES = Object.freeze([
+  'NEXUS', 'VEX', 'ORION', 'KORA', 'NOVA', 'ATLAS', 'LYRA', 'ZEPHYR',
+]);
