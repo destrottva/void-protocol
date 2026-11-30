@@ -660,6 +660,49 @@ tr.self {
   z-index: 6;
 }
 
+.connection strong {
+  font-weight: 400;
+}
+
+/* Attente longue : bandeau centré, bien visible. */
+.connection.slow {
+  bottom: 1rem;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  width: min(46rem, calc(100% - 2rem));
+  padding: 0.9em 1.4em;
+  border-width: 2px;
+  box-shadow: 0 0 40px rgba(255, 176, 46, 0.35);
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+.connection.slow strong {
+  font-size: 1.25rem;
+  font-weight: 700;
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
+.connection span {
+  color: var(--text);
+  font-size: 0.9rem;
+  letter-spacing: 0.05em;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* Les écrans centrés laissent la place au bandeau pour qu'aucun bouton ne soit caché. */
+#ui:has(.connection.slow:not([hidden])) .screen {
+  padding-bottom: 7.5rem;
+}
+
 .toasts {
   position: absolute;
   top: 4.5rem;

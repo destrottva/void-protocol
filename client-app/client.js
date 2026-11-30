@@ -1,4 +1,7 @@
-const SERVER_URL = 'http://localhost:3000';
+// Serveur en ligne (Render). Pour tester avec un serveur local, commenter la ligne active
+// et décommenter la ligne localhost.
+// const SERVER_URL = 'http://localhost:3000';
+const SERVER_URL = 'https://void-protocol-server.onrender.com';
 
 // Point d'entrée du client : relie le réseau, l'interface, la 3D, les entrées et le son.
 // Le client affiche l'état reçu du serveur et ne décide d'aucun résultat.
@@ -305,6 +308,8 @@ network.on('session:replaced', () => {
 
 ui.setProfile(profile);
 ui.setMuted(audio.isMuted());
+// L'attente est chronométrée dès le lancement : un serveur endormi peut ne rien répondre.
+ui.setConnected(false);
 ui.showScreen('home');
 stage.setCameraMode('menu');
 stage.start((delta, frameTime) => {

@@ -79,7 +79,15 @@ versionnés. À la racine, le fichier `render.yaml` décrit l'hébergement du se
 - Fenêtre 1920×1080 sans barre de menu, en plein écran par défaut (F11 pour basculer).
 - Les sons sont **synthétisés** avec la Web Audio API.
 - `SERVER_URL` est une constante isolée **en haut de `client.js`**. L'adresse du serveur
-  n'est écrite nulle part ailleurs.
+  n'est écrite nulle part ailleurs. Elle vise le serveur en ligne ; la ligne
+  `http://localhost:3000` reste en commentaire juste au-dessus. Pour tester en local,
+  échanger les deux lignes, puis les rétablir avant `npm run dist`.
+- Indicateur de connexion (`ui/ui.js`), tant que le serveur ne répond pas :
+  - moins de 3 s : mention discrète « Connexion au serveur… » ;
+  - ensuite, bandeau avec le temps d'attente : « Réveil du serveur en cours, patientez
+    environ 1 minute… » à la première connexion, « Connexion perdue, reconnexion en
+    cours… » après une coupure ;
+  - à partir de 90 s : « Serveur toujours injoignable ».
 - Le client affiche l'état reçu du serveur et ne décide jamais d'une collision, d'une
   élimination, d'un timer ou d'un score.
 - Affichage fluide (aucune prédiction côté client, joueur local compris) :

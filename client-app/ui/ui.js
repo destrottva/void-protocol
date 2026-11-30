@@ -6,6 +6,10 @@ const MIN_CAPACITY = 3;
 const MAX_CAPACITY = 8;
 const MAX_GAME_COUNT = 10;
 const CODE_PATTERN = /^[A-Z]{4}$/;
+// Attente sans réponse au-delà de laquelle le bandeau de réveil s'affiche, puis au-delà
+// de laquelle le serveur est annoncé injoignable.
+const SLOW_CONNECTION_MS = 3000;
+const UNREACHABLE_MS = 90_000;
 
 const SCREENS = ['home', 'menu', 'lobby', 'rules', 'game', 'scores', 'podium'];
 const TOURNAMENT_SCREENS = new Set(['rules', 'game', 'scores']);
@@ -57,6 +61,43 @@ export function createUI(handlers) {
   let isHost = false;
   let canSimulateEnd = false;
   let currentPhase = '';
+  // Attente de connexion en cours (null une fois connecté).
+  let waitingSince = null;
+  let waitingTimer = null;
+  let hasConnected = false;
+
+  function connectionMessage(waitedMs) {
+    if (waitedMs < SLOW_CONNECTION_MS) {
+      return { title: 'Connexion au serveur…', detail: '' };
+    }
+    if (waitedMs >= UNREACHABLE_MS) {
+      return {
+        title: 'Serveur toujours injoignable',
+        detail: 'Vérifiez votre connexion Internet. Nouvelles tentatives automatiques.',
+      };
+    }
+    if (hasConnected) {
+      return {
+        title: 'Connexion perdue, reconnexion en cours…',
+        detail: 'Un serveur qui redémarre peut demander environ 1 minute.',
+      };
+    }
+    return {
+      title: 'Réveil du serveur en cours, patientez environ 1 minute…',
+      detail: 'Le serveur gratuit se met en veille quand personne ne joue.',
+    };
+  }
+
+  function renderConnection() {
+    const waitedMs = performance.now() - waitingSince;
+    const { title, detail } = connectionMessage(waitedMs);
+    // Le titre n'est réécrit que s'il change, pour n'être annoncé qu'une fois.
+    if ($('connection-title').textContent !== title) $('connection-title').textContent = title;
+    $('connection').classList.toggle('slow', detail !== '');
+    $('connection-detail').hidden = detail === '';
+    $('connection-detail').textContent =
+      detail && `${detail} Attente : ${Math.floor(waitedMs / 1000)} s`;
+  }
 
   function selectColor(value) {
     selectedColor = value;
@@ -401,8 +442,19 @@ export function createUI(handlers) {
       $('btn-mute').setAttribute('aria-pressed', String(muted));
     },
 
+    // Peut être appelé à répétition : l'attente est comptée depuis la première coupure.
     setConnected(connected) {
       $('connection').hidden = connected;
+      if (connected) {
+        hasConnected = true;
+        clearInterval(waitingTimer);
+        waitingSince = null;
+        return;
+      }
+      if (waitingSince !== null) return;
+      waitingSince = performance.now();
+      waitingTimer = setInterval(renderConnection, 250);
+      renderConnection();
     },
 
     toast(message, type = 'error') {
