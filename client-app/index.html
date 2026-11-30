@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src http: https: ws: wss:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VOID PROTOCOL</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <main id="ui">
+    <div class="toolbar">
+      <button type="button" id="btn-leave" class="small danger" hidden>Quitter la partie</button>
+      <button type="button" id="btn-fullscreen" class="small" title="F11">⛶ Plein écran</button>
+      <button type="button" id="btn-mute" class="small" aria-pressed="false">🔊 Son activé</button>
+    </div>
+
+    <section id="screen-home" class="screen" hidden>
+      <div class="panel narrow">
+        <h1 class="logo">VOID<span>PROTOCOL</span></h1>
+        <p class="tagline">Dernier signal avant le néant</p>
+        <form id="home-form" novalidate>
+          <label for="name-input">Pseudo</label>
+          <input id="name-input" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Votre nom de pilote">
+          <span class="label">Couleur de combinaison</span>
+          <div id="color-grid" class="color-grid" role="radiogroup" aria-label="Couleur de combinaison"></div>
+          <button type="submit" class="primary">Continuer</button>
+        </form>
+        <button type="button" id="btn-quit" class="link">Quitter le jeu</button>
+      </div>
+    </section>
+
+    <section id="screen-menu" class="screen" hidden>
+      <div class="panel narrow">
+        <h2>Salon</h2>
+        <div id="menu-player" class="menu-player"></div>
+        <button type="button" id="btn-create" class="primary">Créer un salon</button>
+        <div class="separator">ou</div>
+        <form id="join-form" novalidate>
+          <label for="code-input">Code du salon</label>
+          <input id="code-input" class="code-input" type="text" maxlength="4" autocomplete="off" spellcheck="false" placeholder="ABCD">
+          <button type="submit" id="btn-join">Rejoindre</button>
+        </form>
+        <button type="button" id="btn-back" class="link">Retour</button>
+      </div>
+    </section>
+
+    <section id="screen-lobby" class="screen" hidden>
+      <div class="panel wide">
+        <div class="lobby-header">
+          <div>
+            <span class="label">Code du salon</span>
+            <div id="lobby-code" class="room-code"></div>
+          </div>
+          <button type="button" id="btn-copy">Copier</button>
+        </div>
+        <h3>Équipage <span id="player-count" class="count"></span></h3>
+        <ul id="lobby-players" class="player-grid"></ul>
+        <fieldset id="lobby-settings" class="settings">
+          <label>Joueurs maximum <select id="max-players"></select></label>
+          <label>Tournoi (2 manches chacun) <select id="game-count"></select></label>
+        </fieldset>
+        <button type="button" id="btn-start" class="primary">Lancer la partie</button>
+        <p id="lobby-waiting" class="waiting">En attente du lancement par l’hôte…</p>
+        <button type="button" id="btn-lobby-leave" class="link">Quitter le salon</button>
+      </div>
+    </section>
+
+    <section id="screen-rules" class="screen dimmed" hidden>
+      <div class="panel wide">
+        <span id="rules-round" class="label"></span>
+        <h2 id="rules-title"></h2>
+        <ul id="rules-list" class="rules"></ul>
+        <div class="progress"><div id="rules-bar"></div></div>
+        <p id="rules-seconds" class="waiting"></p>
+      </div>
+    </section>
+
+    <section id="screen-game" class="hud" hidden>
+      <div class="hud-top">
+        <span id="hud-round" class="label"></span>
+        <strong id="hud-game"></strong>
+        <div id="hud-timer" class="timer"></div>
+        <span id="hud-alive"></span>
+      </div>
+      <ul id="hud-players" class="hud-players"></ul>
+      <div id="hud-spectator" class="spectator" hidden>
+        <strong>SPECTATEUR</strong>
+        <span id="hud-view"></span>
+        <small>E / clic : changer de vue</small>
+      </div>
+      <div class="hud-bottom">
+        <div id="hud-action" class="cooldown">
+          <span>Poussée</span>
+          <div class="progress"><div id="hud-cooldown"></div></div>
+        </div>
+        <p id="hud-controls"></p>
+      </div>
+      <button type="button" id="btn-simulate" class="small discreet" hidden>Simuler fin de manche</button>
+    </section>
+
+    <section id="screen-scores" class="screen dimmed" hidden>
+      <div class="panel wide">
+        <span id="scores-round" class="label"></span>
+        <h2>Tableau des scores</h2>
+        <table>
+          <thead>
+            <tr><th>Général</th><th>Pilote</th><th>Manche</th><th>Éliminations</th><th>Points</th><th>Total</th></tr>
+          </thead>
+          <tbody id="scores-body"></tbody>
+        </table>
+        <p id="scores-next" class="waiting"></p>
+      </div>
+    </section>
+
+    <section id="screen-podium" class="screen dimmed" hidden>
+      <div class="panel wide">
+        <h2>Podium final</h2>
+        <div id="podium-steps" class="podium"></div>
+        <table>
+          <thead>
+            <tr><th>Place</th><th>Pilote</th><th>Éliminations</th><th>Points</th></tr>
+          </thead>
+          <tbody id="podium-body"></tbody>
+        </table>
+        <button type="button" id="btn-replay" class="primary">Rejouer</button>
+        <p id="podium-waiting" class="waiting">En attente de l’hôte pour rejouer…</p>
+        <button type="button" id="btn-podium-leave" class="link">Quitter le salon</button>
+      </div>
+    </section>
+
+    <div id="countdown" class="countdown" hidden></div>
+    <div id="connection" class="connection">Connexion au serveur…</div>
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+  </main>
+
+  <script type="module" src="client.js"></script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+import { createServer } from 'node:http';
+
+import cors from 'cors';
+import express from 'express';
+import { Server } from 'socket.io';
+
+import { DEFAULT_PORT } from './config.js';
+import { RoomManager } from './RoomManager.js';
+import { parseInput, parseJoin, parseProfile, parseRejoin, parseSettings } from './validation.js';
+
+const port = process.env.PORT || DEFAULT_PORT;
+
+const app = express();
+app.use(cors());
+
+const httpServer = createServer(app);
+const io = new Server(httpServer, {
+  cors: { origin: '*' },
+  maxHttpBufferSize: 4096,
+  serveClient: false,
+});
+const rooms = new RoomManager(io);
+
+app.get('/', (request, response) => {
+  response.json({ name: 'VOID PROTOCOL', status: 'ok', rooms: rooms.roomCount });
+});
+
+// Limiteur de débit à jetons, un par connexion et par type de message.
+function createLimiter(burst, perSecond) {
+  let tokens = burst;
+  let previous = Date.now();
+  return () => {
+    const now = Date.now();
+    tokens = Math.min(burst, tokens + ((now - previous) / 1000) * perSecond);
+    previous = now;
+    if (tokens < 1) return false;
+    tokens -= 1;
+    return true;
+  };
+}
+
+const INVALID = { ok: false, error: 'Données invalides.' };
+
+io.on('connection', (socket) => {
+  const allowRequest = createLimiter(20, 10);
+  const allowInput = createLimiter(90, 90);
+
+  // Enregistre un message avec accusé de réception : (données, réponse).
+  const onRequest = (event, handler) => {
+    socket.on(event, (...args) => {
+      const reply = typeof args.at(-1) === 'function' ? args.pop() : () => {};
+      if (!allowRequest()) {
+        reply({ ok: false, error: 'Trop de requêtes, patientez un instant.' });
+        return;
+      }
+      try {
+        reply(handler(args[0]));
+      } catch (error) {
+        console.error(`Erreur pendant « ${event} » :`, error);
+        reply({ ok: false, error: 'Erreur interne du serveur.' });
+      }
+    });
+  };
+
+  onRequest('room:create', (payload) => {
+    const profile = parseProfile(payload);
+    return profile ? rooms.create(socket, profile) : INVALID;
+  });
+
+  onRequest('room:join', (payload) => {
+    const request = parseJoin(payload);
+    return request ? rooms.join(socket, request.code, request.profile) : INVALID;
+  });
+
+  onRequest('room:rejoin', (payload) => {
+    const request = parseRejoin(payload);
+    return request ? rooms.rejoin(socket, request) : INVALID;
+  });
+
+  onRequest('room:leave', () => rooms.leave(socket));
+
+  onRequest('room:settings', (payload) => {
+    const settings = parseSettings(payload);
+    return settings ? rooms.updateSettings(socket, settings) : INVALID;
+  });
+
+  onRequest('tournament:start', () => rooms.startTournament(socket));
+  onRequest('tournament:replay', () => rooms.replay(socket));
+  onRequest('game:simulateEnd', () => rooms.simulateEnd(socket));
+
+  socket.on('game:input', (payload) => {
+    if (!allowInput()) return;
+    const input = parseInput(payload);
+    if (input) rooms.input(socket, input);
+  });
+
+  socket.on('disconnect', () => rooms.disconnect(socket));
+});
+
+httpServer.on('error', (error) => {
+  console.error(
+    error.code === 'EADDRINUSE'
+      ? `Le port ${port} est déjà utilisé.`
+      : `Erreur du serveur : ${error.message}`,
+  );
+  process.exit(1);
+});
+
+httpServer.listen(port, () => {
+  console.log(`VOID PROTOCOL : serveur à l’écoute sur le port ${port}`);
+});

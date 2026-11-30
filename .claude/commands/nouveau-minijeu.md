@@ -25,8 +25,9 @@ Propose un plan d'implémentation détaillé couvrant :
 - **Événements Socket.io** : nom, sens, structure des données, fréquence d'envoi.
 - **Scène et objets Three.js** : décor, caméra, objets, animations, interface, sons
   synthétisés.
-- **Conditions de victoire** : fin de manche, classement de 4 à 8 joueurs, égalités,
-  déconnexions, attribution des points selon le barème de `CLAUDE.md`.
+- **Conditions de victoire** : fin de manche, classement jusqu'à 8 joueurs (salons de 3 à 8,
+  test possible seul), égalités, déconnexions, attribution des points selon le barème de
+  `CLAUDE.md`.
 - **Fichiers** à créer et à modifier.
 
 Si une règle manque ou est ambiguë, pose-moi la question au lieu de la deviner.

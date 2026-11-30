@@ -1,0 +1,394 @@
+// Interface HTML. Les textes venant du réseau sont toujours insérés avec textContent.
+
+import { PLAYER_COLORS } from './colors.js';
+
+const MIN_CAPACITY = 3;
+const MAX_CAPACITY = 8;
+const MAX_GAME_COUNT = 10;
+const CODE_PATTERN = /^[A-Z]{4}$/;
+
+const SCREENS = ['home', 'menu', 'lobby', 'rules', 'game', 'scores', 'podium'];
+const TOURNAMENT_SCREENS = new Set(['rules', 'game', 'scores']);
+
+const $ = (id) => document.getElementById(id);
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function playerTag(player, selfId) {
+  const tag = element('span', 'player-tag');
+  tag.style.setProperty('--player', player.color);
+  tag.append(element('i', 'swatch'), element('span', 'player-name', player.name));
+  if (player.id === selfId) tag.append(element('small', 'badge', 'vous'));
+  return tag;
+}
+
+function tableRow(cells, isSelf) {
+  const row = element('tr', isSelf ? 'self' : '');
+  for (const cell of cells) {
+    const column = element('td');
+    column.append(cell);
+    row.append(column);
+  }
+  return row;
+}
+
+const ordinal = (rank) => (rank === 1 ? '1er' : `${rank}e`);
+
+function formatTime(milliseconds) {
+  const seconds = Math.ceil(milliseconds / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function roundLabel({ gameNumber, gameCount, roundNumber, roundsPerGame }) {
+  return `Mini-jeu ${gameNumber}/${gameCount} · Manche ${roundNumber}/${roundsPerGame}`;
+}
+
+export function createUI(handlers) {
+  let selectedColor = PLAYER_COLORS[0].value;
+  let phaseTimer = null;
+  let countdownTimeout = null;
+  let leaveTimeout = null;
+  let hudSignature = '';
+  let isHost = false;
+  let canSimulateEnd = false;
+  let currentPhase = '';
+
+  function selectColor(value) {
+    selectedColor = value;
+    for (const button of $('color-grid').children) {
+      button.setAttribute('aria-checked', String(button.dataset.color === value));
+    }
+    $('screen-home').style.setProperty('--player', value);
+  }
+
+  for (const { value, label } of PLAYER_COLORS) {
+    const button = element('button', 'color-choice');
+    button.type = 'button';
+    button.title = label;
+    button.dataset.color = value;
+    button.style.setProperty('--player', value);
+    button.setAttribute('role', 'radio');
+    button.setAttribute('aria-label', label);
+    button.addEventListener('click', () => selectColor(value));
+    $('color-grid').append(button);
+  }
+  selectColor(selectedColor);
+
+  for (let value = MIN_CAPACITY; value <= MAX_CAPACITY; value += 1) {
+    $('max-players').append(new Option(`${value} joueurs`, value));
+  }
+  for (let value = 1; value <= MAX_GAME_COUNT; value += 1) {
+    $('game-count').append(new Option(`${value} mini-jeu${value > 1 ? 'x' : ''}`, value));
+  }
+
+  // Tout bouton émet un clic sonore et rend le focus pour qu'Espace reste le saut.
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    handlers.onUiClick();
+    button.blur();
+  });
+
+  $('home-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = $('name-input').value.trim();
+    if (!name) {
+      api.toast('Choisissez un pseudo.');
+      $('name-input').focus();
+      return;
+    }
+    handlers.onContinue({ name, color: selectedColor });
+  });
+
+  $('join-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const code = $('code-input').value;
+    if (!CODE_PATTERN.test(code)) {
+      api.toast('Le code contient 4 lettres.');
+      return;
+    }
+    handlers.onJoin(code);
+  });
+
+  $('code-input').addEventListener('input', (event) => {
+    event.target.value = event.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  });
+
+  $('max-players').addEventListener('change', (event) => {
+    handlers.onSettings({ maxPlayers: Number(event.target.value) });
+    event.target.blur();
+  });
+  $('game-count').addEventListener('change', (event) => {
+    handlers.onSettings({ gameCount: Number(event.target.value) });
+    event.target.blur();
+  });
+
+  const clicks = {
+    'btn-quit': handlers.onQuitApp,
+    'btn-back': handlers.onBack,
+    'btn-create': handlers.onCreate,
+    'btn-copy': handlers.onCopyCode,
+    'btn-start': handlers.onStart,
+    'btn-lobby-leave': handlers.onLeave,
+    'btn-podium-leave': handlers.onLeave,
+    'btn-replay': handlers.onReplay,
+    'btn-simulate': handlers.onSimulateEnd,
+    'btn-mute': handlers.onToggleMute,
+    'btn-fullscreen': handlers.onFullscreen,
+  };
+  for (const [id, handler] of Object.entries(clicks)) $(id).addEventListener('click', handler);
+
+  function resetLeaveButton() {
+    clearTimeout(leaveTimeout);
+    leaveTimeout = null;
+    $('btn-leave').textContent = 'Quitter la partie';
+  }
+
+  // Quitter en cours de partie demande une confirmation par un second clic.
+  $('btn-leave').addEventListener('click', () => {
+    if (leaveTimeout) {
+      resetLeaveButton();
+      handlers.onLeave();
+      return;
+    }
+    $('btn-leave').textContent = 'Confirmer ?';
+    leaveTimeout = setTimeout(resetLeaveButton, 3000);
+  });
+
+  function updateHostControls() {
+    $('lobby-settings').disabled = !isHost;
+    $('btn-start').hidden = !isHost;
+    $('lobby-waiting').hidden = isHost;
+    $('btn-replay').hidden = !isHost;
+    $('podium-waiting').hidden = isHost;
+    $('btn-simulate').hidden = !(isHost && canSimulateEnd && currentPhase === 'playing');
+  }
+
+  function startPhaseTimer(payload, render) {
+    phaseTimer = {
+      endsAt: performance.now() + payload.remainingMs,
+      durationMs: payload.durationMs,
+      render,
+    };
+    api.tick();
+  }
+
+  const api = {
+    showScreen(name) {
+      for (const screen of SCREENS) $(`screen-${screen}`).hidden = screen !== name;
+      $('btn-leave').hidden = !TOURNAMENT_SCREENS.has(name);
+      resetLeaveButton();
+      if (name !== 'rules' && name !== 'scores') phaseTimer = null;
+    },
+
+    setProfile(profile) {
+      if (typeof profile?.name === 'string') $('name-input').value = profile.name;
+      if (PLAYER_COLORS.some((color) => color.value === profile?.color)) selectColor(profile.color);
+    },
+
+    showMenu(profile) {
+      const greeting = $('menu-player');
+      greeting.replaceChildren(playerTag({ ...profile, id: null }, undefined));
+      api.showScreen('menu');
+    },
+
+    setBusy(busy) {
+      $('btn-create').disabled = busy;
+      $('btn-join').disabled = busy;
+    },
+
+    setHost(value) {
+      isHost = value;
+      updateHostControls();
+    },
+
+    renderLobby(room, selfId) {
+      $('lobby-code').textContent = room.code;
+      $('player-count').textContent = `${room.players.length} / ${room.maxPlayers}`;
+
+      const items = room.players.map((player) => {
+        const item = element('li');
+        item.style.setProperty('--player', player.color);
+        item.append(playerTag(player, selfId));
+        if (player.id === room.hostId) item.append(element('small', 'badge host', 'hôte'));
+        return item;
+      });
+      for (let i = room.players.length; i < room.maxPlayers; i += 1) {
+        items.push(element('li', 'empty', 'Place libre'));
+      }
+      $('lobby-players').replaceChildren(...items);
+
+      $('max-players').value = String(room.maxPlayers);
+      for (const option of $('max-players').options) {
+        option.disabled = Number(option.value) < room.players.length;
+      }
+      $('game-count').value = String(room.gameCount);
+      isHost = room.hostId === selfId;
+      updateHostControls();
+    },
+
+    showRules(payload) {
+      currentPhase = 'rules';
+      $('rules-round').textContent = roundLabel(payload.round);
+      $('rules-title').textContent = payload.game.name;
+      $('rules-list').replaceChildren(
+        ...payload.game.rules.map((rule) => element('li', '', rule)),
+      );
+      api.showScreen('rules');
+      startPhaseTimer(payload, (remaining, duration) => {
+        $('rules-seconds').textContent = `Départ dans ${Math.ceil(remaining / 1000)} s`;
+        $('rules-bar').style.width = `${(remaining / duration) * 100}%`;
+      });
+    },
+
+    showHud(payload, controlsHint) {
+      currentPhase = payload.phase;
+      canSimulateEnd = payload.canSimulateEnd;
+      hudSignature = '';
+      $('hud-round').textContent = roundLabel(payload.round);
+      $('hud-game').textContent = payload.game.name;
+      $('hud-controls').textContent = controlsHint;
+      api.showScreen('game');
+      updateHostControls();
+    },
+
+    updateHud({ timeLeftMs, aliveCount, cooldown, spectating, followedName, players }) {
+      $('hud-timer').textContent = formatTime(timeLeftMs);
+      $('hud-alive').textContent = `En vie : ${aliveCount}`;
+      $('hud-cooldown').style.width = `${(1 - cooldown) * 100}%`;
+      $('hud-action').hidden = spectating;
+      $('hud-spectator').hidden = !spectating;
+      $('hud-view').textContent = followedName ? `Vue : ${followedName}` : 'Vue d’ensemble';
+
+      // La liste n'est reconstruite que si son contenu change.
+      const signature = JSON.stringify(
+        players.map((p) => [p.id, p.name, p.status, p.score, p.connected]),
+      );
+      if (signature === hudSignature) return;
+      hudSignature = signature;
+      $('hud-players').replaceChildren(
+        ...players.map((player) => {
+          const item = element('li', `${player.status}${player.isSelf ? ' self' : ''}`);
+          const labels = { alive: 'en vie', out: 'éliminé', absent: 'en attente' };
+          item.append(
+            playerTag(player, null),
+            element('em', '', player.connected ? labels[player.status] : 'déconnecté'),
+            element('strong', '', `${player.score}`),
+          );
+          return item;
+        }),
+      );
+    },
+
+    showCountdown(value) {
+      const node = $('countdown');
+      clearTimeout(countdownTimeout);
+      node.textContent = value === 0 ? 'GO !' : String(value);
+      node.hidden = false;
+      // Relance l'animation pour chaque nouvelle valeur.
+      node.classList.remove('pop');
+      void node.offsetWidth;
+      node.classList.add('pop');
+      if (value === 0) countdownTimeout = setTimeout(api.clearCountdown, 800);
+    },
+
+    clearCountdown() {
+      clearTimeout(countdownTimeout);
+      $('countdown').hidden = true;
+    },
+
+    showScores(payload, selfId) {
+      currentPhase = 'scores';
+      $('scores-round').textContent = `${roundLabel(payload.round)} — ${payload.game.name}`;
+
+      const totals = new Map(payload.standings.map((entry) => [entry.id, entry]));
+      // Les lignes suivent le classement général.
+      const results = new Map(payload.results.map((result) => [result.id, result]));
+      $('scores-body').replaceChildren(
+        ...payload.standings.map((entry) => {
+          const result = results.get(entry.id);
+          return tableRow(
+            [
+              ordinal(entry.rank),
+              playerTag(entry, selfId),
+              result?.rank ? ordinal(result.rank) : 'absent',
+              String(result?.eliminations ?? 0),
+              element('span', 'gain', `+${result?.points ?? 0}`),
+              element('strong', '', String(totals.get(entry.id).score)),
+            ],
+            entry.id === selfId,
+          );
+        }),
+      );
+      api.showScreen('scores');
+      const isLast =
+        payload.round.gameNumber === payload.round.gameCount &&
+        payload.round.roundNumber === payload.round.roundsPerGame;
+      startPhaseTimer(payload, (remaining) => {
+        const seconds = Math.ceil(remaining / 1000);
+        $('scores-next').textContent = isLast
+          ? `Podium dans ${seconds} s`
+          : `Manche suivante dans ${seconds} s`;
+      });
+    },
+
+    showPodium(payload, selfId) {
+      currentPhase = 'podium';
+      const steps = payload.standings.slice(0, 3).map((entry, index) => {
+        const step = element('div', `step place-${index + 1}`);
+        step.style.setProperty('--player', entry.color);
+        step.append(
+          element('div', 'step-name', entry.name),
+          element('div', 'step-score', `${entry.score} pts`),
+          element('div', 'step-block', ordinal(entry.rank)),
+        );
+        return step;
+      });
+      $('podium-steps').replaceChildren(...steps);
+      $('podium-body').replaceChildren(
+        ...payload.standings.map((entry) =>
+          tableRow(
+            [
+              ordinal(entry.rank),
+              playerTag(entry, selfId),
+              String(entry.eliminations),
+              element('strong', '', String(entry.score)),
+            ],
+            entry.id === selfId,
+          ),
+        ),
+      );
+      api.showScreen('podium');
+      updateHostControls();
+    },
+
+    setMuted(muted) {
+      $('btn-mute').textContent = muted ? '🔇 Son coupé' : '🔊 Son activé';
+      $('btn-mute').setAttribute('aria-pressed', String(muted));
+    },
+
+    setConnected(connected) {
+      $('connection').hidden = connected;
+    },
+
+    toast(message, type = 'error') {
+      const node = element('div', `toast ${type}`, message);
+      $('toasts').append(node);
+      setTimeout(() => node.remove(), 3500);
+    },
+
+    // Appelé à chaque image pour les décomptes affichés.
+    tick() {
+      if (!phaseTimer) return;
+      const remaining = Math.max(0, phaseTimer.endsAt - performance.now());
+      phaseTimer.render(remaining, phaseTimer.durationMs);
+    },
+  };
+
+  return api;
+}

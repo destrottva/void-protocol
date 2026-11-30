@@ -1,0 +1,61 @@
+{
+  "name": "void-protocol-client",
+  "productName": "VOID PROTOCOL",
+  "version": "0.1.0",
+  "description": "Arcade party game spatial multijoueur",
+  "author": "VOID PROTOCOL",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "joueur1": "electron . --windowed --profile=joueur1",
+    "joueur2": "electron . --windowed --profile=joueur2",
+    "dist": "electron-builder --win"
+  },
+  "dependencies": {
+    "socket.io-client": "^4.8.4",
+    "three": "^0.181.2"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.voidprotocol.game",
+    "productName": "VOID PROTOCOL",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "styles.css",
+      "client.js",
+      "core/**/*",
+      "engine/**/*",
+      "minigames/**/*",
+      "ui/**/*",
+      "package.json",
+      "!node_modules/three/examples/**",
+      "!node_modules/three/src/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "VOID PROTOCOL",
+      "artifactName": "VOID-PROTOCOL-Setup-${version}.${ext}"
+    }
+  }
+}
