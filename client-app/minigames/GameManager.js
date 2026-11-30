@@ -22,13 +22,9 @@ import { createEffects } from '../engine/effects.js';
 import * as THREE from '../engine/three.js';
 import hangarEscape from './HangarEscape.js';
 import holographicProtocols from './HolographicProtocols.js';
-import testArena from './TestArena.js';
 
-// Tous les mini-jeux que le client sait afficher, y compris ceux réservés à l'admin :
-// le serveur décide de ce qui est joué.
-const MINI_GAMES = new Map(
-  [holographicProtocols, hangarEscape, testArena].map((game) => [game.id, game]),
-);
+// Tous les mini-jeux que le client sait afficher : le serveur décide de ce qui est joué.
+const MINI_GAMES = new Map([holographicProtocols, hangarEscape].map((game) => [game.id, game]));
 const HITBOX_COLOR = '#39ff14';
 // Cylindre de collision d'un avatar quand le mini-jeu n'en précise pas.
 const DEFAULT_HITBOX = Object.freeze({ radius: 0.55, height: 1.8 });

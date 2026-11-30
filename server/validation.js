@@ -4,7 +4,6 @@
 import {
   ADMIN_KEY_MAX_LENGTH,
   DEBUG_ACTIONS,
-  DEV_GAME_IDS,
   MAX_GAME_COUNT,
   MAX_ROOM_CAPACITY,
   MIN_GAME_COUNT,
@@ -77,10 +76,6 @@ export function parseSettings(payload) {
   if (payload.gameCount !== undefined) {
     if (!isIntegerBetween(payload.gameCount, MIN_GAME_COUNT, MAX_GAME_COUNT)) return null;
     settings.gameCount = payload.gameCount;
-  }
-  if (payload.debugGame !== undefined) {
-    if (payload.debugGame !== null && !DEV_GAME_IDS.includes(payload.debugGame)) return null;
-    settings.debugGame = payload.debugGame;
   }
   return Object.keys(settings).length > 0 ? settings : null;
 }

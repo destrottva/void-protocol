@@ -11,7 +11,7 @@ import {
   RECONNECT_WINDOW_MS,
   ROOM_CODE_LENGTH,
 } from './config.js';
-import { Tournament, gamesForRoom } from './minigames/GameManager.js';
+import { Tournament } from './minigames/GameManager.js';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
@@ -45,7 +45,6 @@ export class RoomManager {
       hostId: null,
       maxPlayers: DEFAULT_ROOM_CAPACITY,
       gameCount: DEFAULT_GAME_COUNT,
-      debugGame: null,
       players: new Map(),
       tournament: null,
     };
@@ -125,9 +124,6 @@ export class RoomManager {
     if (context.error) return failure(context.error);
     const { room } = context;
     if (room.tournament) return failure('Les réglages se changent dans le lobby.');
-    if (settings.debugGame !== undefined && !this.#admins.has(socket)) {
-      return failure('Réservé aux administrateurs.');
-    }
     if (settings.maxPlayers !== undefined && settings.maxPlayers < room.players.size) {
       return failure(`${room.players.size} joueurs sont déjà présents.`);
     }
@@ -145,7 +141,6 @@ export class RoomManager {
 
     room.tournament = new Tournament({
       gameCount: room.gameCount,
-      games: gamesForRoom(room.debugGame),
       getPlayers: () =>
         [...room.players.values()].map((player) => ({
           id: player.id,
@@ -335,7 +330,6 @@ export class RoomManager {
       inTournament: room.tournament !== null,
       maxPlayers: room.maxPlayers,
       gameCount: room.gameCount,
-      debugGame: room.debugGame,
       players: [...room.players.values()].map((player) => ({
         id: player.id,
         name: player.name,

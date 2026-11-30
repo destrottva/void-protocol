@@ -26,7 +26,6 @@ server/                      Serveur de jeu
     HolographicProtocols.js  Mini-jeu « Protocoles Holographiques »
     HangarEscape.js          Mini-jeu « Traversée sous Haute Surveillance » et ses rotations
     HangarMap.js             Carte du hangar : obstacles, poste de tir, sas
-    TestArena.js             Mini-jeu « Arène de test » (réservé à l'admin)
     shared/
       avatarPhysics.js       Physique des avatars sur plateforme (vue plongeante)
       boxPhysics.js          Physique parmi des obstacles, accroupissement, lancer de rayon
@@ -60,7 +59,6 @@ client-app/                  Application de bureau
     HolographicProtocols.js  Scène de « Protocoles Holographiques »
     HangarEscape.js          Décor du hangar
     HangarView.js            Vue subjective du hangar : caméra, lasers, tirs, HUD
-    TestArena.js             Scène de l'arène de test (réservé à l'admin)
 ```
 
 Les dossiers `node_modules/` et `client-app/dist/` (installateur généré) ne sont pas
@@ -176,11 +174,8 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 - Le client envoie la clé saisie à l'écran d'accueil (« Mode admin ») avec `admin:login` ;
   le serveur la compare à `ADMIN_KEY` en temps constant (5 essais, puis 1 toutes les 5 s).
   Le client la mémorise sur l'ordinateur et la renvoie après une reconnexion.
-- Le droit admin est tenu par le serveur, par connexion. Il donne accès à :
-  - le sélecteur « Mini-jeu forcé (admin) » du lobby (réglage `debugGame`, l'hôte admin
-    uniquement) : le tournoi joue alors ce seul mini-jeu de debug au lieu de la rotation
-    officielle ;
-  - le panneau de debug de la manche (touche Échap), voir « Debug de la map ».
+- Le droit admin est tenu par le serveur, par connexion. Il donne accès au panneau de debug
+  de la manche (touche Échap), voir « Debug de la map ».
 
 ### Hôte et déconnexions
 
@@ -198,9 +193,9 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 - L'hôte choisit **1 à 10 mini-jeux** (10 par défaut). Un mini-jeu se joue en
   **2 manches**, sauf s'il fixe lui-même sa suite de manches (voir « Mini-jeux à
   rotations »).
-- Rotation : ordre d'enregistrement dans `server/minigames/GameManager.js` (liste officielle
+- Rotation : ordre d'enregistrement dans `server/minigames/GameManager.js` (liste
   `MINI_GAMES` : « Protocoles Holographiques » puis « Traversée sous Haute Surveillance »),
-  parcouru en boucle. Un mini-jeu de debug choisi par l'admin remplace la rotation.
+  parcouru en boucle.
 - Déroulement de chaque manche : écran des règles (10 s au plus) → compte à rebours
   `3, 2, 1, GO` → manche → tableau des scores (5 s). Après la dernière manche : podium final.
 - **Bouton « Prêt »** (écran des règles) : chaque joueur se déclare prêt et tous voient le
@@ -303,7 +298,6 @@ puis documenté ici.
 |-------------|-----|----------------|---------------|-----------------------|
 | `holographic-protocols` | Protocoles Holographiques | `server/minigames/HolographicProtocols.js` | `client-app/minigames/HolographicProtocols.js` | Rester le dernier en vie |
 | `hangar-escape` | Traversée sous Haute Surveillance | `server/minigames/HangarEscape.js` (+ `HangarMap.js`) | `client-app/minigames/HangarEscape.js` (+ `HangarView.js`) | Meilleure performance cumulée sur toutes les rotations |
-| `test-arena` | Arène de test (réservé à l'admin, hors rotation) | `server/minigames/TestArena.js` | `client-app/minigames/TestArena.js` | Rester le dernier sur la plateforme |
 
 ### Contrat d'un mini-jeu
 
@@ -311,9 +305,7 @@ puis documenté ici.
 `create` renvoie une manche exposant `getSetup()`, `setInput(playerId, input, live)`,
 `removePlayer(playerId)`, `step(dt, { live, timeMs })` →
 `{ events, eliminations: [{ playerId, by }] }` et `getState()`.
-Enregistrement : liste `MINI_GAMES` (rotation officielle) ou `DEV_MINI_GAMES` (réservé à
-l'admin, identifiant à déclarer dans `DEV_GAME_IDS` de `server/config.js`) de
-`server/minigames/GameManager.js`.
+Enregistrement : liste `MINI_GAMES` de `server/minigames/GameManager.js`.
 
 Compléments facultatifs du module :
 
@@ -339,8 +331,7 @@ mini-jeu de l'image affichée (même retard que les avatars), ou `null`. Au beso
 `{ shape, color, label, text, seconds }` ou `null` (objectif du HUD) et `setDebug(enabled)`.
 Facultatifs sur le module : `pushStyle: 'electric'` (éclairs à la poussée) et
 `hitbox: { radius, height, crouchedHeight? }` (cylindre affiché en mode debug).
-Enregistrement : table `MINI_GAMES` de `client-app/minigames/GameManager.js` (tous les
-mini-jeux affichables, y compris ceux de debug).
+Enregistrement : table `MINI_GAMES` de `client-app/minigames/GameManager.js`.
 
 `createView({ setup, selfId, effects, readLook })` est réservé aux mini-jeux en vue
 subjective. Il renvoie `{ group, role, controls, blindDuringPrep, controlsHint,
@@ -388,20 +379,7 @@ Touche Échap pendant une manche, pour un admin uniquement :
   zones d'appui, cylindres de collision des avatars ;
 - actions serveur (`game:debug`, refusées hors admin et hors manche en cours) : `pause` /
   `resume` (fige ou relance le cycle des vagues), `nextWave`, `dropNow` (pendant
-  l'annonce), `resetArena` (remet les 81 dalles). `TestArena` n'en gère aucune.
-
-### Arène de test (réservé à l'admin)
-
-Plus dans la rotation officielle : elle se joue seulement quand l'admin la choisit dans le
-lobby. Ses bots restent immobiles.
-
-- Plateforme carrée de 20 unités de côté ; manche de 90 s ; élimination en tombant sous la
-  hauteur -8.
-- Poussée (`E` ou clic gauche) : portée 2,6, cône de 70° de part et d'autre du regard,
-  recharge 1,2 s.
-- L'élimination est créditée au dernier pousseur pendant 4 s ; le crédit s'efface aussi
-  après 1 s de rétablissement au sol.
-- L'hôte dispose du bouton « Simuler fin de manche ».
+  l'annonce), `resetArena` (remet les 81 dalles). Les autres mini-jeux n'en gèrent aucune.
 
 ### Traversée sous Haute Surveillance
 
@@ -503,7 +481,7 @@ Pour `room:create`, `room:join` et `room:rejoin`, la réussite renvoie
 | `room:join` | C → S | `{ code, name, color }` | Rejoindre un salon |
 | `room:rejoin` | C → S | `{ code, playerId, token }` | Reprendre sa place |
 | `room:leave` | C → S | aucune | Quitter le salon |
-| `room:settings` | C → S | `{ maxPlayers?, gameCount?, debugGame? }` | Réglages (hôte, lobby). `debugGame` : `null` ou `'test-arena'`, admin uniquement |
+| `room:settings` | C → S | `{ maxPlayers?, gameCount? }` | Réglages (hôte, lobby) |
 | `room:addBot` | C → S | aucune | Ajouter un bot (hôte, lobby, salon non complet) |
 | `room:removeBot` | C → S | `{ playerId }` | Retirer un bot (hôte, lobby) |
 | `admin:login` | C → S | `{ key }` | Activer le mode admin pour cette connexion. Réponse `{ ok: true, admin: true }` |
@@ -532,7 +510,7 @@ par seconde ; `admin:login` : 5 essais en rafale puis 1 toutes les 5 s.
 
 | Événement | Sens | Données | Rôle |
 |-----------|------|---------|------|
-| `room:state` | S → C | `{ code, hostId, inTournament, maxPlayers, gameCount, debugGame, players: [{ id, name, color, connected, bot, score, eliminations }] }` | État du salon, à chaque changement (`debugGame` : `null` ou id du mini-jeu forcé ; un bot est toujours `connected`) |
+| `room:state` | S → C | `{ code, hostId, inTournament, maxPlayers, gameCount, players: [{ id, name, color, connected, bot, score, eliminations }] }` | État du salon, à chaque changement (un bot est toujours `connected`) |
 | `session:replaced` | S → C | `{}` | La place a été reprise par une autre connexion |
 | `tournament:phase` | S → C | voir ci-dessous | Changement de phase |
 | `tournament:readyState` | S → C | `{ readyIds, playerCount, remainingMs }` : joueurs connectés prêts, nombre de joueurs connectés, attente restante | Pendant les règles, à chaque confirmation, départ, déconnexion ou reconnexion |
@@ -553,7 +531,7 @@ fraction d'étourdissement restante).
 |--------|-----------------|----------|
 | `jump` | `playerId` | tous |
 | `eliminated` | `playerId`, `by` (peut valoir `null`) | tous |
-| `push` | `playerId`, `hits` : identifiants touchés | `holographic-protocols`, `test-arena` |
+| `push` | `playerId`, `hits` : identifiants touchés | `holographic-protocols` |
 | `shot` | `playerId`, `from: { x, y, z }`, `to: { x, y, z }`, `hit` (identifiant ou `null`) | `hangar-escape` |
 | `escaped` | `playerId` | `hangar-escape` |
 | `stun` | `playerId` (joueur étourdi), `by` (auteur) | `holographic-protocols` |

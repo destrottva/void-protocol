@@ -26,30 +26,14 @@
 //   botInput(playerId, dt) : décision d'un bot.
 //   debug(action) : actions réservées aux administrateurs.
 
-import { BOT_THINK_TICKS, DEV_GAME_IDS, ROUNDS_PER_GAME, TICK_RATE, TIMINGS } from '../config.js';
+import { BOT_THINK_TICKS, ROUNDS_PER_GAME, TICK_RATE, TIMINGS } from '../config.js';
 import hangarEscape from './HangarEscape.js';
 import HolographicProtocols from './HolographicProtocols.js';
 import { rankPerformances, rankRound, rankStandings } from './scoring.js';
-import testArena from './TestArena.js';
 
 // Rotation officielle : l'ordre de cette liste est l'ordre de rotation ; elle est parcourue
 // en boucle.
 export const MINI_GAMES = Object.freeze([HolographicProtocols, hangarEscape]);
-
-// Mini-jeux réservés aux administrateurs : jamais dans la rotation, choisis dans le lobby.
-const DEV_MINI_GAMES = Object.freeze([testArena]);
-
-// Liste de mini-jeux d'un salon : la rotation officielle, ou le mini-jeu de debug choisi.
-export function gamesForRoom(debugGame) {
-  const forced = DEV_MINI_GAMES.find((game) => game.id === debugGame);
-  return forced ? Object.freeze([forced]) : MINI_GAMES;
-}
-
-for (const id of DEV_GAME_IDS) {
-  if (!DEV_MINI_GAMES.some((game) => game.id === id)) {
-    throw new Error(`Mini-jeu de debug non enregistré : ${id}`);
-  }
-}
 
 const MAX_STEPS_PER_FRAME = 5;
 

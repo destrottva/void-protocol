@@ -169,7 +169,6 @@ export function createUI(handlers) {
   // Avancement de la manche affichée, rappelé par le briefing.
   let hudRound = null;
   let isHost = false;
-  let isAdmin = false;
   let lobbyFull = false;
   let debugPaused = false;
   let objectiveKey = '';
@@ -283,11 +282,6 @@ export function createUI(handlers) {
     event.target.blur();
   });
 
-  $('debug-game').addEventListener('change', (event) => {
-    handlers.onSettings({ debugGame: event.target.value || null });
-    event.target.blur();
-  });
-
   $('admin-form').addEventListener('submit', (event) => {
     event.preventDefault();
     const key = $('admin-key').value;
@@ -348,7 +342,6 @@ export function createUI(handlers) {
     $('podium-waiting').hidden = isHost;
     $('btn-simulate').hidden = !(isHost && canSimulateEnd && currentPhase === 'playing');
     $('btn-add-bot').hidden = !isHost || lobbyFull;
-    $('debug-game-label').hidden = !isAdmin;
   }
 
   // Objectif de vague : forme cible et décompte. info vaut null hors des mini-jeux qui en ont.
@@ -433,12 +426,10 @@ export function createUI(handlers) {
       updateHostControls();
     },
 
-    // Active les outils d'administration (sélecteur de mini-jeu, panneau de debug).
+    // État du mode admin affiché à l'accueil ; sa perte referme le panneau de debug.
     setAdmin(value, message = '') {
-      isAdmin = value;
       $('admin-status').textContent = message;
       if (!value) api.showDebugPanel(false);
-      updateHostControls();
     },
 
     showDebugPanel(open) {
@@ -484,7 +475,6 @@ export function createUI(handlers) {
         option.disabled = Number(option.value) < room.players.length;
       }
       $('game-count').value = String(room.gameCount);
-      $('debug-game').value = room.debugGame ?? '';
       lobbyFull = room.players.length >= room.maxPlayers;
       isHost = room.hostId === selfId;
       updateHostControls();
