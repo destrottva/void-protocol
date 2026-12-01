@@ -3,20 +3,55 @@
 // quand la vue propose un bouclier.
 // Les codes physiques KeyW/A/S/D correspondent à ZQSD sur un clavier AZERTY.
 
-const BINDINGS = {
-  KeyW: 'up',
+import { loadValue, saveValue } from './storage.js';
+
+// Touches modifiables, dans l'ordre d'affichage du menu des commandes.
+export const KEY_ACTIONS = Object.freeze([
+  { id: 'up', label: 'Avancer' },
+  { id: 'down', label: 'Reculer' },
+  { id: 'left', label: 'Aller à gauche' },
+  { id: 'right', label: 'Aller à droite' },
+  { id: 'jump', label: 'Sauter' },
+  { id: 'action', label: 'Action (poussée, tir, glissade…)' },
+  { id: 'sprint', label: 'Sprint' },
+  { id: 'scoreboard', label: 'Afficher les scores (maintenir)' },
+]);
+
+export const DEFAULT_KEYS = Object.freeze({
+  up: 'KeyW',
+  down: 'KeyS',
+  left: 'KeyA',
+  right: 'KeyD',
+  jump: 'Space',
+  action: 'KeyE',
+  sprint: 'ShiftLeft',
+  scoreboard: 'Tab',
+});
+
+// Les flèches doublent toujours les déplacements ; Maj droite double le sprint par défaut.
+const FIXED_ALIASES = Object.freeze({
   ArrowUp: 'up',
-  KeyS: 'down',
   ArrowDown: 'down',
-  KeyA: 'left',
   ArrowLeft: 'left',
-  KeyD: 'right',
   ArrowRight: 'right',
-  Space: 'jump',
-  KeyE: 'action',
-  ShiftLeft: 'sprint',
-  ShiftRight: 'sprint',
-};
+});
+// Touches qui ne peuvent pas être attribuées : Échap libère la souris, F11 bascule le plein écran.
+const RESERVED_CODES = new Set(['Escape', 'F11']);
+const KEYS_STORAGE = 'voidprotocol.keys';
+
+// Lit les touches enregistrées ; toute valeur absente ou invalide revient à la valeur par défaut.
+function loadKeys() {
+  const saved = loadValue(KEYS_STORAGE);
+  const keys = { ...DEFAULT_KEYS };
+  if (typeof saved !== 'object' || saved === null) return keys;
+  for (const { id } of KEY_ACTIONS) {
+    if (typeof saved[id] === 'string' && saved[id] && !RESERVED_CODES.has(saved[id])) {
+      keys[id] = saved[id];
+    }
+  }
+  // Une même touche pour deux actions n'est pas valide : retour aux réglages par défaut.
+  return new Set(Object.values(keys)).size === KEY_ACTIONS.length ? keys : { ...DEFAULT_KEYS };
+}
 
 const UI_SELECTOR = 'button, input, select, label, .panel, .debug';
 
@@ -42,8 +77,28 @@ export function createInput({
   onActionPress,
   onLockChange,
   onZoom,
+  onScoreboard,
 }) {
   const pressed = new Set();
+  const keys = loadKeys();
+  // Rappel de la prochaine touche pressée, quand le menu des commandes attend une touche.
+  let capture = null;
+  let scoreboardOpen = false;
+
+  // Action d'une touche physique, ou undefined.
+  function bindingOf(code) {
+    for (const [action, bound] of Object.entries(keys)) {
+      if (bound === code) return action;
+    }
+    if (code === 'ShiftRight' && keys.sprint === 'ShiftLeft') return 'sprint';
+    return FIXED_ALIASES[code];
+  }
+
+  function setScoreboard(open) {
+    if (scoreboardOpen === open) return;
+    scoreboardOpen = open;
+    onScoreboard(open);
+  }
   let mouseDown = false;
   // Clic droit maintenu quand il commande le bouclier.
   let shieldButton = false;
@@ -57,7 +112,7 @@ export function createInput({
   let lookSentAt = 0;
   let lookTimer = null;
 
-  const isDown = (name) => [...pressed].some((code) => BINDINGS[code] === name);
+  const isDown = (name) => [...pressed].some((code) => bindingOf(code) === name);
   const isLocked = () => document.pointerLockElement === lockTarget;
 
   function actionState() {
@@ -142,18 +197,40 @@ export function createInput({
   }
 
   window.addEventListener('keydown', (event) => {
+    // Le menu des commandes attend une touche : Échap annule, toute autre touche est transmise.
+    if (capture) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.repeat) return;
+      const callback = capture;
+      capture = null;
+      callback(event.code === 'Escape' ? null : event.code);
+      return;
+    }
     // Échap libère la souris capturée.
     if (event.code === 'Escape') releasePointer();
-    if (!BINDINGS[event.code] || event.target.matches?.('input, select')) return;
+    const action = bindingOf(event.code);
+    if (!action || event.target.matches?.('input, select')) return;
+    if (action === 'scoreboard') {
+      event.preventDefault();
+      setScoreboard(true);
+      return;
+    }
     if (!enabled) return;
     event.preventDefault();
     pressed.add(event.code);
-    if (BINDINGS[event.code] === 'action' && !event.repeat) onActionPress();
+    if (action === 'action' && !event.repeat) onActionPress();
     publish();
   });
 
   window.addEventListener('keyup', (event) => {
-    if (!BINDINGS[event.code]) return;
+    const action = bindingOf(event.code);
+    if (!action) return;
+    if (action === 'scoreboard') {
+      event.preventDefault();
+      setScoreboard(false);
+      return;
+    }
     if (enabled) event.preventDefault();
     pressed.delete(event.code);
     publish();
@@ -220,10 +297,39 @@ export function createInput({
   });
 
   // Une touche relâchée hors de la fenêtre ne doit pas rester enfoncée.
-  window.addEventListener('blur', release);
+  window.addEventListener('blur', () => {
+    release();
+    setScoreboard(false);
+  });
 
   return {
     release,
+    getKeys: () => ({ ...keys }),
+    // Attribue une touche à une action ; si une autre action l'utilisait, les deux échangent
+    // leurs touches. Renvoie false pour une touche réservée.
+    setKey(action, code) {
+      if (!(action in keys) || typeof code !== 'string' || RESERVED_CODES.has(code)) return false;
+      const other = Object.keys(keys).find((id) => id !== action && keys[id] === code);
+      if (other) keys[other] = keys[action];
+      keys[action] = code;
+      saveValue(KEYS_STORAGE, keys);
+      pressed.clear();
+      publish();
+      return true;
+    },
+    resetKeys() {
+      Object.assign(keys, DEFAULT_KEYS);
+      saveValue(KEYS_STORAGE, keys);
+      pressed.clear();
+      publish();
+    },
+    // Appelle callback(code) à la prochaine touche pressée, ou callback(null) si Échap annule.
+    captureKey(callback) {
+      capture = callback;
+    },
+    cancelCapture() {
+      capture = null;
+    },
     releasePointer,
     get locked() {
       return isLocked();

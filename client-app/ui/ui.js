@@ -353,9 +353,13 @@ export function createUI(handlers) {
     $('hud-duel').classList.toggle('critical', duel.hp === 1);
     $('hud-duel').classList.toggle('invulnerable', duel.invulnerable);
 
-    $('duel-own').style.setProperty('--orb', duel.own.color);
-    $('duel-own').classList.toggle('missing', !duel.own.held);
-    $('duel-own-status').textContent = duel.own.status;
+    // Les mini-jeux sans orbe n'envoient que les points de vie (own vaut alors null).
+    $('duel-own').hidden = !duel.own;
+    if (duel.own) {
+      $('duel-own').style.setProperty('--orb', duel.own.color);
+      $('duel-own').classList.toggle('missing', !duel.own.held);
+      $('duel-own-status').textContent = duel.own.status;
+    }
 
     $('duel-captured').hidden = !duel.captured;
     if (!duel.captured) return;
@@ -436,7 +440,29 @@ export function createUI(handlers) {
     node.className = `zone ${zone}`;
   }
 
+  // Halo coloré qui borde l'écran : tint vaut null ou { color, intensity } (0 à 1).
+  function renderTint(tint) {
+    const node = $('hud-tint');
+    node.hidden = !tint;
+    if (!tint) return;
+    node.style.setProperty('--tint', tint.color);
+    node.style.opacity = String(Math.max(0, Math.min(1, tint.intensity)));
+  }
+
+  // Jauge générique : gauge vaut null ou { label, value (0 à 1), color, low }.
+  function renderGauge(gauge) {
+    const node = $('hud-gauge');
+    node.hidden = !gauge;
+    if (!gauge) return;
+    node.classList.toggle('low', Boolean(gauge.low));
+    node.style.setProperty('--gauge', gauge.color);
+    $('hud-gauge-label').textContent = gauge.label;
+    $('hud-gauge-fill').style.width = `${Math.max(0, Math.min(1, gauge.value)) * 100}%`;
+  }
+
   function clearHudEffects() {
+    renderTint(null);
+    renderGauge(null);
     $('hud-damage').classList.remove('flash');
     $('hud-parry').classList.remove('flash');
     $('hud-stun').classList.remove('flash');
@@ -579,7 +605,11 @@ export function createUI(handlers) {
       players,
       objective,
       zone,
+      tint,
+      gauge,
     }) {
+      renderTint(spectating ? null : (tint ?? null));
+      renderGauge(spectating ? null : (gauge ?? null));
       renderObjective(objective ?? null);
       renderZone(spectating ? null : (zone ?? null));
       renderVitals(spectating ? null : (vitals ?? null));

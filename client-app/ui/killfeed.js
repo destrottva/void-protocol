@@ -19,9 +19,15 @@ function describe({ victim, killer, cause, self }) {
     const parts = [name(killer), ' a éliminé ', name(victim)];
     if (cause === 'headshot') parts.push(element('em', 'tag headshot', '(Headshot)'));
     if (cause === 'fall') parts.push(element('em', 'tag', '(Chute)'));
+    if (cause === 'explosion') parts.push(element('em', 'tag', '(Explosion)'));
+    if (cause === 'laser') parts.push(element('em', 'tag', '(Laser)'));
+    if (cause === 'radiation') parts.push(element('em', 'tag', '(Radiations)'));
     return parts;
   }
   if (cause === 'fall') return [name(victim), ' a chuté dans le vide'];
+  if (cause === 'explosion') return [name(victim), ' a été pulvérisé par le noyau'];
+  if (cause === 'laser') return [name(victim), ' a été découpé par les lasers'];
+  if (cause === 'radiation') return [name(victim), ' a succombé aux radiations'];
   return [name(victim), self ? ' : vous êtes hors jeu' : ' est hors jeu'];
 }
 

@@ -38,6 +38,18 @@ const GAME_CARDS = Object.freeze({
     icon: 'orb',
     tagline: 'Lancez et parez des orbes de plasma au-dessus du vide.',
   },
+  'unstable-core': {
+    icon: 'bomb',
+    tagline: 'Ne gardez pas le noyau : passez-le avant qu’il n’explose.',
+  },
+  'laser-sweep': {
+    icon: 'laser',
+    tagline: 'Sautez, glissez : survivez au balayage des lasers.',
+  },
+  'quarantine-zone': {
+    icon: 'radiation',
+    tagline: 'Restez sous le dôme, l’oxygène s’épuise dehors.',
+  },
 });
 
 const plural = (count, word) => `${count} ${word}${count > 1 ? 's' : ''}`;

@@ -33,9 +33,19 @@ server/                      Serveur de jeu
     OrbitalArena.js          Géométrie de l'arène : plateformes, murets, rapprochement
     OrbitalBallistics.js     Trajectoire des orbes, contacts et visée
     OrbitalBombardmentBot.js  Pilote des bots de « Bombardement Orbital »
+    NoyauInstable.js         Mini-jeu « Noyau Instable » : bombe portée, dash, bond
+    ReactorArena.js          Salle du réacteur : deux niveaux, rampes, tremplins
+    NoyauInstableBot.js      Pilote des bots de « Noyau Instable »
+    BalayageLaser.js         Mini-jeu « Balayage Laser » : pilier rotatif, phases
+    LaserArena.js            Anneau de confinement, lasers, dalles électrifiées
+    BalayageLaserBot.js      Pilote des bots de « Balayage Laser »
+    ZoneQuarantaine.js       Mini-jeu « Zone de Quarantaine » : oxygène, dôme, onde
+    QuarantineArena.js       Pont du croiseur, abris, dôme mobile
+    ZoneQuarantaineBot.js    Pilote des bots de « Zone de Quarantaine »
     shared/
       avatarPhysics.js       Physique des avatars sur plateforme (vue plongeante)
       boxPhysics.js          Physique parmi des obstacles, accroupissement, lancer de rayon
+      fpsMath.js             Outils communs des mini-jeux FPS : angles, distances, déplacement
 client-app/                  Application de bureau
   main.js                    Processus principal Electron (fenêtre, presse-papiers)
   preload.js                 Pont sécurisé `window.desktop`
@@ -50,8 +60,9 @@ client-app/                  Application de bureau
     storage.js               Accès à `localStorage`
     snapshots.js             Mise en tampon et horloge de lecture des états reçus
     audio.js                 Sons synthétisés (Web Audio API)
-    input.js                 Clavier et souris, capture de la souris en vue subjective
+    input.js                 Clavier et souris, touches modifiables, capture de la souris en vue subjective
   engine/
+    fpsKit.js                Socle des vues subjectives des nouveaux mini-jeux : caméra, mains, HUD
     three.js                 Point d'import unique de Three.js
     shapes.js                Les 4 formes holographiques (scène 3D et HUD)
     stage.js                 Rendu, lumières, ombres, caméras
@@ -67,6 +78,8 @@ client-app/                  Application de bureau
     dom.js                   Outils DOM, boutons à confirmation, pseudos et badge Admin
     colors.js                Les 8 couleurs néon
     update.js                Écran de mise à jour : progression et messages
+    keybindings.js           Menu « Touches » : changer la touche de chaque action
+    scoreboard.js            Tableau des scores affiché en maintenant TAB
   minigames/                 Un module par mini-jeu + gestionnaire central
     GameManager.js           Gestionnaire central et affichage interpolé des avatars
     HolographicProtocols.js  Scène de « Protocoles Holographiques » : dalles et effets
@@ -78,6 +91,12 @@ client-app/                  Application de bureau
     OrbitalBombardment.js    Décor de « Bombardement Orbital » : plateformes, murets, vide
     OrbitalOrbs.js           Orbes en vol et en main, boucliers, barres de vie
     OrbitalView.js           Vue subjective de « Bombardement Orbital » : caméra, effets, HUD
+    NoyauInstable.js         Décor de « Noyau Instable » : salle du réacteur, rampes, tremplins
+    NoyauView.js             Vue subjective de « Noyau Instable » : bombe, halo rouge, HUD
+    BalayageLaser.js         Décor de « Balayage Laser » : anneau, pilier, lasers, dalles
+    BalayageView.js          Vue subjective de « Balayage Laser » : caméra, glissade, HUD
+    ZoneQuarantaine.js       Décor de « Zone de Quarantaine » : pont, tempête, dôme
+    QuarantineView.js        Vue subjective de « Zone de Quarantaine » : oxygène, onde, HUD
 ```
 
 Les dossiers `node_modules/` et `client-app/dist/` (installateur généré) ne sont pas
@@ -326,7 +345,8 @@ message refusé est remis dans le champ de saisie.
   sont conservés après le retour au lobby.
 - Une partie longue (6 mini-jeux de 3 manches) peut dépasser une heure.
 - Ordre du registre (`MINI_GAMES`) : « Protocoles Holographiques », « Traversée sous Haute
-  Surveillance », puis « Bombardement Orbital ».
+  Surveillance », « Bombardement Orbital », « Noyau Instable », « Balayage Laser », puis
+  « Zone de Quarantaine ».
 - Déroulement de chaque manche : écran des règles (10 s au plus) → compte à rebours
   `3, 2, 1, GO` → manche → tableau des scores (5 s). L'écran des règles précède **chaque**
   manche. Après la dernière manche du dernier mini-jeu : podium final. Les mini-jeux à
@@ -458,6 +478,9 @@ puis documenté ici.
 | `holographic-protocols` | Protocoles Holographiques | `server/minigames/HolographicProtocols.js` | `client-app/minigames/HolographicProtocols.js` | Rester le dernier en vie |
 | `hangar-escape` | Traversée sous Haute Surveillance | `server/minigames/HangarEscape.js` (+ `HangarMap.js`) | `client-app/minigames/HangarEscape.js` (+ `HangarTextures.js`, `HangarLights.js`, `HangarView.js`) | Meilleure performance cumulée sur toutes les rotations |
 | `orbital-bombardment` | Bombardement Orbital | `server/minigames/OrbitalBombardment.js` (+ `OrbitalArena.js`, `OrbitalBallistics.js`) | `client-app/minigames/OrbitalBombardment.js` (+ `OrbitalOrbs.js`, `OrbitalView.js`) | Rester le dernier en vie ; à la fin du temps, le plus de points de vie |
+| `unstable-core` | Noyau Instable | `server/minigames/NoyauInstable.js` (+ `ReactorArena.js`) | `client-app/minigames/NoyauInstable.js` (+ `NoyauView.js`) | Rester le dernier en vie |
+| `laser-sweep` | Balayage Laser | `server/minigames/BalayageLaser.js` (+ `LaserArena.js`) | `client-app/minigames/BalayageLaser.js` (+ `BalayageView.js`) | Rester le dernier en vie ; à la fin du temps, le plus de points de vie |
+| `quarantine-zone` | Zone de Quarantaine | `server/minigames/ZoneQuarantaine.js` (+ `QuarantineArena.js`) | `client-app/minigames/ZoneQuarantaine.js` (+ `QuarantineView.js`) | Rester le dernier en vie ; à la fin du temps, le plus d'oxygène |
 
 ### Contrat d'un mini-jeu
 
@@ -465,8 +488,8 @@ puis documenté ici.
 `create` renvoie une manche exposant `getSetup()`, `setInput(playerId, input, live)`,
 `removePlayer(playerId)`, `step(dt, { live, timeMs })` →
 `{ events, eliminations: [{ playerId, by, cause }] }` et `getState()`.
-`cause` vaut `fall`, `shot`, `headshot` ou `orb` (le gestionnaire central ajoute
-`disconnect`).
+`cause` vaut `fall`, `shot`, `headshot`, `orb`, `explosion`, `laser` ou `radiation` (le
+gestionnaire central ajoute `disconnect`).
 Enregistrement : liste `MINI_GAMES` de `server/minigames/GameManager.js`.
 
 Compléments facultatifs du module :
@@ -523,7 +546,12 @@ role, spectatorTitle, immersed, crosshair, zoomed, briefing, vitals?, duel?, zon
 `{ hp, maxHp, charge, own: { held, color, status }, captured: { name, color } ou null,
 invulnerable }` ou `null`, et `zone` = `'safe'`, `'danger'` ou `null` (indicateur « ZONE SÛRE »
 / « DANGER » du HUD). `crosshair` vaut `orbital` pour le réticule qui s'ouvre avec la charge,
-`plain` pour le simple point.
+`plain` pour le simple point. Champs facultatifs en plus de `describeHud` : `tint` =
+`{ color, intensity }` ou `null` (halo coloré qui borde l'écran), `gauge` =
+`{ label, value, color, low }` ou `null` (jauge générique : oxygène, points de vie), et
+`duel.own` peut être absent. Une vue accumule ses sons dans `drainSounds()` →
+`[{ name, volume }]`, que `client.js` joue avec `audio.play` : chaque nom doit exister dans
+`core/audio.js`.
 
 ### Protocoles Holographiques
 
@@ -886,6 +914,78 @@ vide. Manche classique de **120 s**.
   quatre en Super Tir.
 - Réglage mesuré entre bots : 11 à 18 % de tirs réussis.
 
+### Noyau Instable
+
+Patate chaude en vue subjective, dans une salle de réacteur (44 × 44, hauteur 14) à deux
+niveaux (`ReactorArena.js`), avec rampes et **4 tremplins** (poussée verticale de 17).
+Manche classique de **150 s**.
+
+- Une **bombe** (le Noyau) est confiée à un joueur tiré au sort. Elle explose **15 s** plus
+  tard : le porteur est éliminé (cause `explosion`), devient spectateur, et l'onde repousse
+  les voisins (rayon 6) sans les blesser. Une nouvelle bombe est alors confiée à un autre
+  survivant. Si le porteur quitte la partie, la bombe passe à un autre joueur avec au moins
+  5 s restantes.
+- Le porteur court 20 % plus vite (8,4 au lieu de 7), son écran est bordé d'un halo rouge
+  et le bip de la bombe s'accélère à l'approche de l'explosion.
+- **Dash électrique** (porteur, `E` ou clic gauche, recharge 1,5 s) : si un joueur est devant
+  (portée 1,45), la bombe lui est transférée. Le donneur est **invulnérable 0,8 s** et le
+  receveur ne peut pas dasher pendant 0,8 s. L'élimination est créditée au dernier passeur.
+- **Bond d'esquive** (autres joueurs, `E` ou clic gauche, recharge 3 s) : impulsion de
+  18 pendant 0,18 s.
+- Classement : dernier en vie ; à la fin du temps, ex æquo des survivants, départagés par les
+  éliminations causées.
+- **Bots** (`NoyauInstableBot.js`) : le porteur fonce sur le survivant le plus proche et
+  dashe à portée ; les autres fuient le porteur par les rampes et les tremplins, et
+  esquivent d'un bond quand il arrive.
+
+### Balayage Laser
+
+Dernier survivant dans un anneau de confinement (`LaserArena.js`) dont le pilier central
+tourne en projetant des lasers rouges. Manche classique de **120 s**.
+
+- **3 points de vie** ; chaque laser touché retire 1 point, puis **1 s d'invulnérabilité**.
+  Un joueur à 0 est éliminé (cause `laser`, sans auteur).
+- Lasers **bas** (hauteur 0 à 0,6) : se franchissent en sautant. Lasers **hauts** (1,2 à 2,3) :
+  on passe dessous en glissant (`E` ou clic gauche, 0,7 s, recharge 1,2 s).
+- Première phase 3 s après le « GO », puis une nouvelle **toutes les 10 s** : le pilier tourne
+  plus vite (jusqu'à 2,6 rad/s), le sens peut s'inverser (alarme sonore et visuelle
+  **1,5 s** avant), des lasers se croisent, et des **dalles** de l'anneau (3 anneaux de 12
+  secteurs) sont électrifiées : alerte orange 1,5 s puis décharge de 0,7 s.
+- Vitesse 6,5. À la fin du temps, les survivants sont départagés par leurs **points de vie**,
+  puis les éliminations, puis ex æquo.
+- **Bots** (`BalayageLaserBot.js`) : calculent la date d'arrivée de chaque faisceau
+  (angle et vitesse de `game`), puis sautent (bas) ou glissent (haut) au bon moment avec une
+  petite marge d'erreur propre à chaque bot ; ils quittent les dalles qui vont s'électrifier.
+
+### Zone de Quarantaine
+
+Tempête de radiations sur le pont d'un croiseur (64 × 44, `QuarantineArena.js`). Un **dôme
+cyan** mobile protège les joueurs ; manche classique de **120 s**.
+
+- Rayon du dôme : 12 au départ, immobile 6 s, il rétrécit jusqu'à 2,2 à 105 s en suivant des
+  points de passage (vitesse 1,8).
+- **Oxygène** : 4 s hors du dôme avant l'élimination (cause `radiation`) ; teinte verte et
+  bip pendant l'épuisement. Dans le dôme, la jauge se recharge en 2 s.
+- **Onde répulsive** (`E` ou clic gauche, recharge 3,5 s) : cône de 60° de part et d'autre du
+  regard, portée 7, sans dégâts, repousse à 22 pendant 0,45 s. Une élimination par radiation
+  est créditée au dernier qui a repoussé la victime (6 s).
+- Vitesse 7. À la fin du temps, départage par l'**oxygène** restant, puis les éliminations,
+  puis ex æquo.
+- **Bots** (`ZoneQuarantaineBot.js`) : rejoignent en permanence le centre mobile du dôme,
+  sautent les murets qui les bloquent et déclenchent l'onde quand un adversaire proche du
+  bord du dôme est devant eux.
+
+### Touches modifiables et tableau des scores
+
+- Bouton « Touches » (barre d'outils) : ouvre le menu `ui/keybindings.js`. Chaque action
+  (déplacements, saut, action, sprint, bouclier, accroupissement, tableau des scores) peut
+  être réattribuée ; les touches sont conservées sur l'ordinateur (`localStorage`, clé
+  `voidprotocol.keys`). Les flèches doublent toujours les déplacements. `Échap` et `F11` sont
+  réservés ; attribuer une touche déjà prise échange les deux actions.
+- **TAB** (modifiable) maintenue : affiche le tableau des scores du salon (`ui/scoreboard.js`),
+  classé par points puis éliminations. Il se ferme au relâchement ou quand la fenêtre perd la
+  main.
+
 ## 6. Registre des événements Socket.io
 
 ### Client → serveur
@@ -983,6 +1083,20 @@ propre orbe est en main), `capturedFrom` (identifiant du propriétaire de l'orbe
 | `orbImpact` | `orbId`, `x`, `y`, `z`, `surface` : `platform`, `cover` ou `void` | `orbital-bombardment` |
 | `coverHit` | `index` (muret), `hp` (restants, 0 : détruit) | `orbital-bombardment` |
 | `orbReturn` | `playerId` (propriétaire qui retrouve son orbe après un vol ou une capture) | `orbital-bombardment` |
+| `dash` | `playerId` | `unstable-core` |
+| `leap` | `playerId` | `unstable-core` |
+| `pad` | `playerId`, `x`, `z` (tremplin utilisé) | `unstable-core` |
+| `bombStart` | `playerId` (porteur), `ms` (compte à rebours), `reason` | `unstable-core` |
+| `bombPass` | `from`, `to` | `unstable-core` |
+| `explosion` | `playerId`, `x`, `y`, `z`, `radius` | `unstable-core` |
+| `slide` | `playerId` | `laser-sweep` |
+| `laserPhase` | aucune | `laser-sweep` |
+| `laserAlarm` | aucune | `laser-sweep` |
+| `tilesWarn` | `tiles` : indices de dalles (0 à 35) | `laser-sweep` |
+| `tilesZap` | `tiles` | `laser-sweep` |
+| `laserHit` | `playerId`, `source` : `beam` ou `floor`, `hp` (restants) | `laser-sweep` |
+| `wave` | `playerId`, `hits` : identifiants repoussés | `quarantine-zone` |
+| `domeShrink` | aucune | `quarantine-zone` |
 
 `game` (propre au mini-jeu) pour `holographic-protocols` :
 `{ wave, stage, stageMs, target, paused, tiles }` où `stage` vaut `idle` (avant la première
@@ -1005,6 +1119,17 @@ z }], covers: [{ platform, x0, x1, y0, y1, z0, z1 }], orb: { radius, gravity }, 
 hitPoints, eyeHeight, shield: { radius, height, halfAngle, durationMs, perfectMs },
 minRadius }`, `radius` étant le rayon de départ, les murets étant décrits dans le repère de leur plateforme
 (x vers la droite d'un joueur tourné vers le centre, z vers l'extérieur).
+
+Champs de joueur ajoutés par `unstable-core` : `pitch`, `carrier` (porte le Noyau),
+`cooldown` (dash ou bond), `bursting` (en plein dash ou bond), `immune` (invulnérabilité de
+transfert). `game` : `{ carrier, remainingMs, totalMs }`.
+
+Champs de joueur ajoutés par `laser-sweep` : `pitch`, `hp` (0 à 3), `invulnerable`,
+`crouched`, `sliding`, `cooldown` (glissade). `game` : `{ phase, active, angle, speed, dir,
+beams, alarm, phaseLeftMs, tiles }`, où `tiles` est une chaîne de 36 caractères, un par dalle.
+
+Champs de joueur ajoutés par `quarantine-zone` : `pitch`, `oxygen` (0 à 1), `inDome`,
+`cooldown` (onde), `knocked`. `game` : `{ x, z, radius, shrinking }` (le dôme).
 
 Données de `tournament:phase` :
 

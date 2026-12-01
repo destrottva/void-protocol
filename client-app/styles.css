@@ -837,6 +837,18 @@ button.emote {
   --accent: var(--amber);
 }
 
+.settings .game-card.unstable-core {
+  --accent: #ff3b30;
+}
+
+.settings .game-card.laser-sweep {
+  --accent: #ff4fd8;
+}
+
+.settings .game-card.quarantine-zone {
+  --accent: #7dff4a;
+}
+
 .game-card > .icon {
   width: 2.1rem;
   height: 2.1rem;
@@ -1962,6 +1974,121 @@ kbd {
   font-size: 0.9rem;
 }
 
+.panel.keys-menu {
+  position: absolute;
+  top: 4rem;
+  right: 1rem;
+  width: 26rem;
+  max-height: calc(100% - 5rem);
+  overflow-y: auto;
+  padding: 1rem 1.2rem;
+  background: var(--glass-strong);
+  gap: 0.6rem;
+  z-index: 9;
+  animation: rise 0.22s ease-out;
+}
+
+.keys-menu[hidden],
+.scoreboard[hidden] {
+  display: none;
+}
+
+.keys-menu header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--cyan);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.keys-menu ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  list-style: none;
+}
+
+.keys-menu li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.3em 0.6em;
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+
+.key-cap {
+  min-width: 6.5rem;
+  padding: 0.3em 0.8em;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: rgba(0, 240, 255, 0.08);
+  color: var(--cyan);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.key-cap.waiting {
+  border-color: var(--amber);
+  color: var(--amber);
+  animation: zone-blink 0.9s infinite;
+}
+
+.panel.scoreboard {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  min-width: 32rem;
+  max-width: 90%;
+  padding: 1.2rem 1.6rem;
+  background: var(--glass-strong);
+  z-index: 10;
+  pointer-events: none;
+}
+
+.scoreboard h2 {
+  text-align: center;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-size: 1.1rem;
+}
+
+.scoreboard table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.scoreboard th {
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-align: left;
+}
+
+.scoreboard th,
+.scoreboard td {
+  padding: 0.4em 0.6em;
+}
+
+.scoreboard td.rank,
+.scoreboard td.num,
+.scoreboard th:nth-child(n + 3) {
+  text-align: right;
+}
+
+.scoreboard tbody tr {
+  border-top: 1px solid var(--line);
+}
+
+.scoreboard tr.away {
+  opacity: 0.5;
+}
+
 .member {
   display: flex;
   flex-direction: column;
@@ -2234,6 +2361,59 @@ kbd {
 @keyframes zone-blink {
   from { opacity: 0.55; }
   to { opacity: 1; }
+}
+
+/* Halo coloré qui borde l'écran (bombe sur soi, radiations). */
+.tint {
+  --tint: #ff1a1a;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 45%,
+    color-mix(in srgb, var(--tint) 35%, transparent) 75%,
+    color-mix(in srgb, var(--tint) 85%, transparent) 100%
+  );
+  transition: opacity 0.12s linear;
+}
+
+/* Jauge générique du mini-jeu (temps de la bombe, oxygène, prochaine phase). */
+.gauge {
+  --gauge: #36e6ff;
+  position: absolute;
+  bottom: 11.4rem;
+  left: 50%;
+  display: grid;
+  gap: 0.35rem;
+  width: min(26rem, 60vw);
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--gauge);
+  border-radius: 0.6rem;
+  background: var(--glass-strong);
+  transform: translateX(-50%);
+  text-align: center;
+}
+
+.gauge[hidden] {
+  display: none;
+}
+
+.gauge span {
+  color: var(--gauge);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.gauge .progress div {
+  background: var(--gauge);
+  box-shadow: 0 0 10px var(--gauge);
+}
+
+.gauge.low {
+  animation: zone-blink 0.35s ease-in-out infinite alternate;
 }
 
 /* Joueur étourdi : l'écran blanchit. */

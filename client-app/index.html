@@ -17,6 +17,7 @@
         Admin
       </button>
       <button type="button" id="btn-leave" class="small danger" hidden>Quitter la partie</button>
+      <button type="button" id="btn-keys" class="small" aria-expanded="false" aria-controls="keys-menu" title="Changer les touches">⌨ Touches</button>
       <button type="button" id="btn-fullscreen" class="small" title="F11">⛶ Plein écran</button>
       <button type="button" id="btn-mute" class="small" aria-pressed="false">🔊 Son activé</button>
     </div>
@@ -185,6 +186,11 @@
         <span id="briefing-round" class="label"></span>
         <p id="briefing-mission"></p>
       </div>
+      <div id="hud-tint" class="tint" hidden></div>
+      <div id="hud-gauge" class="gauge" hidden>
+        <span id="hud-gauge-label"></span>
+        <div class="progress"><div id="hud-gauge-fill"></div></div>
+      </div>
       <div id="hud-zone" class="zone" hidden></div>
       <div id="hud-lock" class="lock-hint" hidden>Cliquez pour prendre le contrôle</div>
       <div id="hud-vitals" class="vitals" hidden>
@@ -284,6 +290,26 @@
       <span class="label">Exclure un joueur absent</span>
       <ul id="admin-players"></ul>
       <p id="admin-empty" class="waiting">Aucun autre joueur.</p>
+    </aside>
+
+    <!-- Menu des touches : la classe panel empêche ses clics d'atteindre le jeu. -->
+    <aside id="keys-menu" class="panel keys-menu" hidden>
+      <header>
+        <strong>Commandes</strong>
+        <button type="button" id="btn-keys-close" class="link" aria-label="Fermer">✕</button>
+      </header>
+      <ul id="keys-list"></ul>
+      <p id="keys-hint" class="waiting" role="status"></p>
+      <button type="button" id="btn-keys-reset" class="small">Touches par défaut</button>
+    </aside>
+
+    <!-- Scores du tournoi, tant que la touche des scores (TAB par défaut) est maintenue. -->
+    <aside id="scoreboard" class="panel scoreboard" hidden>
+      <h2>Scores du tournoi</h2>
+      <table>
+        <thead><tr><th>#</th><th>Joueur</th><th>Points</th><th>Éliminations</th></tr></thead>
+        <tbody id="scoreboard-rows"></tbody>
+      </table>
     </aside>
 
     <ul id="killfeed" class="killfeed" aria-live="polite"></ul>

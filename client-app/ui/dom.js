@@ -14,6 +14,9 @@ const ICONS = Object.freeze({
   grid: 'M3 3h5v5H3V3zm6.500 0h5v5h-5V3zM16 3h5v5h-5V3zM3 9.500h5v5H3v-5zm13 0h5v5h-5v-5zM3 16h5v5H3v-5zm6.500 0h5v5h-5v-5zM16 16h5v5h-5v-5z',
   orb: 'M15.5 9.5a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM2 3.4 3.4 2l8 8L10 11.4 2 3.4zm7-.8L10.6 2l3.8 6-1.7 1L9 2.600zM2 10.6 2.600 9l6.4 3.7-1 1.7-6-3.8z',
   target: 'M11 2h2v2.060A8 8 0 0 1 19.940 11H22v2h-2.060A8 8 0 0 1 13 19.940V22h-2v-2.060A8 8 0 0 1 4.060 13H2v-2h2.060A8 8 0 0 1 11 4.060V2zm1 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm0 3.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z',
+  bomb: 'M10 7a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM15 3h2v2h2v2h-3.500l-1.500 1.500-1.400-1.400L14 5V3z',
+  laser: 'M11 2h2v20h-2V2zM4 6h2v12H4V6zm14 0h2v12h-2V6z',
+  radiation: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 3a7 7 0 1 1 0 14 7 7 0 0 1 0-14zm0 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
 });
 
 // Admin du salon courant : les pseudos affichés portent son badge.

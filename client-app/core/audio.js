@@ -254,6 +254,82 @@ export function createAudio() {
       tone({ from: 330, to: 990, duration: 0.16, type: 'sine', volume: 0.35 * v });
       tone({ from: 1320, duration: 0.14, type: 'triangle', volume: 0.22 * v, delay: 0.13 });
     },
+    // Noyau Instable.
+    bombBeep: (v) => tone({ from: 1180, duration: 0.07, type: 'square', volume: 0.3 * v }),
+    bombStart: (v) => {
+      tone({ from: 90, to: 400, duration: 0.5, type: 'sawtooth', volume: 0.4 * v });
+      tone({ from: 1500, to: 600, duration: 0.3, type: 'square', volume: 0.2 * v, delay: 0.1 });
+      noise({ from: 400, to: 3000, duration: 0.4, volume: 0.35 * v });
+    },
+    bombPass: (v) => {
+      tone({ from: 300, to: 1400, duration: 0.14, type: 'sawtooth', volume: 0.38 * v });
+      tone({ from: 1400, to: 500, duration: 0.18, type: 'square', volume: 0.22 * v, delay: 0.12 });
+      noise({ from: 5000, to: 800, duration: 0.2, volume: 0.45 * v });
+    },
+    dash: (v) => {
+      noise({ from: 6500, to: 900, duration: 0.2, volume: 0.65 * v });
+      tone({ from: 200, to: 1800, duration: 0.15, type: 'sawtooth', volume: 0.3 * v });
+      tone({ from: 1800, to: 120, duration: 0.18, type: 'square', volume: 0.18 * v, delay: 0.1 });
+    },
+    leap: (v) => {
+      tone({ from: 260, to: 900, duration: 0.2, type: 'triangle', volume: 0.35 * v });
+      noise({ from: 1800, to: 4200, duration: 0.14, volume: 0.25 * v });
+    },
+    pad: (v) => {
+      tone({ from: 120, to: 760, duration: 0.3, type: 'sine', volume: 0.45 * v });
+      tone({ from: 760, to: 1520, duration: 0.2, type: 'triangle', volume: 0.25 * v, delay: 0.1 });
+      noise({ from: 800, to: 3600, duration: 0.25, volume: 0.3 * v });
+    },
+    explosion: (v) => {
+      noise({ from: 1600, to: 50, duration: 1.3, volume: 1 * v });
+      tone({ from: 160, to: 28, duration: 1.1, type: 'sawtooth', volume: 0.6 * v });
+      tone({ from: 90, to: 22, duration: 1.4, type: 'sine', volume: 0.7 * v });
+      noise({ from: 6000, to: 400, duration: 0.3, volume: 0.6 * v });
+    },
+    // Balayage Laser.
+    slide: (v) => {
+      noise({ from: 2400, to: 500, duration: 0.4, volume: 0.45 * v });
+      tone({ from: 420, to: 150, duration: 0.35, type: 'triangle', volume: 0.2 * v });
+    },
+    laserHit: (v) => {
+      noise({ from: 7000, to: 1200, duration: 0.3, volume: 0.7 * v });
+      tone({ from: 1600, to: 90, duration: 0.3, type: 'sawtooth', volume: 0.4 * v });
+      tone({ from: 120, to: 60, duration: 0.25, type: 'square', volume: 0.3 * v });
+    },
+    laserPhase: (v) => {
+      [220, 330, 495].forEach((frequency, index) => {
+        tone({ from: frequency, to: frequency * 1.5, duration: 0.3, type: 'sawtooth', volume: 0.3 * v, delay: index * 0.09 });
+      });
+      noise({ from: 300, to: 2400, duration: 0.5, volume: 0.25 * v });
+    },
+    laserAlarm: (v) => {
+      tone({ from: 880, to: 660, duration: 0.14, type: 'square', volume: 0.3 * v });
+      tone({ from: 660, to: 880, duration: 0.14, type: 'square', volume: 0.3 * v, delay: 0.14 });
+    },
+    tilesWarn: (v) => tone({ from: 740, duration: 0.07, type: 'triangle', volume: 0.3 * v }),
+    tilesZap: (v) => {
+      noise({ from: 8000, to: 600, duration: 0.35, volume: 0.8 * v });
+      tone({ from: 2400, to: 80, duration: 0.3, type: 'sawtooth', volume: 0.4 * v });
+      tone({ from: 90, duration: 0.3, type: 'square', volume: 0.3 * v });
+    },
+    // Zone de Quarantaine.
+    wave: (v) => {
+      tone({ from: 150, to: 60, duration: 0.4, type: 'sine', volume: 0.6 * v });
+      tone({ from: 600, to: 200, duration: 0.3, type: 'triangle', volume: 0.3 * v });
+      noise({ from: 2200, to: 300, duration: 0.3, volume: 0.45 * v });
+    },
+    radiationTick: (v) => {
+      noise({ from: 5000, to: 2500, duration: 0.04, volume: 0.5 * v });
+      tone({ from: 1400, duration: 0.03, type: 'square', volume: 0.15 * v });
+    },
+    domeLeave: (v) => {
+      tone({ from: 520, to: 180, duration: 0.3, type: 'sawtooth', volume: 0.3 * v });
+      noise({ from: 2000, to: 500, duration: 0.25, volume: 0.25 * v });
+    },
+    domeShrink: (v) => {
+      tone({ from: 400, to: 90, duration: 1.1, type: 'sawtooth', volume: 0.35 * v });
+      noise({ from: 1400, to: 120, duration: 1, volume: 0.35 * v });
+    },
     roundWin: (v) => {
       [523, 659, 784].forEach((frequency, index) => {
         tone({ from: frequency, duration: 0.2, type: 'triangle', volume: 0.5 * v, delay: index * 0.1 });

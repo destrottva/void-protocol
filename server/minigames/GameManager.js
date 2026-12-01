@@ -7,8 +7,8 @@
 //   getSetup(), setInput(playerId, input, live), removePlayer(playerId),
 //   step(dt, { live, timeMs }) -> { events, eliminations: [{ playerId, by, cause }] },
 //   getState()
-// cause précise comment un joueur est éliminé (killfeed) : 'fall', 'shot', 'headshot' ou
-// 'orb'. Le gestionnaire ajoute 'disconnect' pour un départ en pleine manche.
+// cause précise comment un joueur est éliminé (killfeed) : 'fall', 'shot', 'headshot',
+// 'orb', 'explosion', 'laser' ou 'radiation'. Le gestionnaire ajoute 'disconnect' pour un départ en pleine manche.
 //
 // Compléments facultatifs du module :
 //   prepMs : préparation à la place du simple compte à rebours. La simulation tourne déjà
@@ -37,23 +37,39 @@
 // manche. À chaque pas, le pilote reçoit l'état diffusé aux joueurs (comme game:state).
 
 import { TICK_RATE, TIMINGS } from '../config.js';
+import balayageLaser from './BalayageLaser.js';
+import { createPilot as createLaserPilot } from './BalayageLaserBot.js';
 import hangarEscape from './HangarEscape.js';
 import { createPilot as createHangarPilot } from './HangarEscapeBot.js';
 import HolographicProtocols from './HolographicProtocols.js';
 import { createPilot as createHolographicPilot } from './HolographicProtocolsBot.js';
+import noyauInstable from './NoyauInstable.js';
+import { createPilot as createCorePilot } from './NoyauInstableBot.js';
 import orbitalBombardment from './OrbitalBombardment.js';
 import { createPilot as createOrbitalPilot } from './OrbitalBombardmentBot.js';
 import { rankPerformances, rankRound, rankStandings } from './scoring.js';
+import zoneQuarantaine from './ZoneQuarantaine.js';
+import { createPilot as createQuarantinePilot } from './ZoneQuarantaineBot.js';
 
 // Registre des mini-jeux : l'ordre de cette liste est celui du lobby et d'une sélection
 // personnalisée.
-export const MINI_GAMES = Object.freeze([HolographicProtocols, hangarEscape, orbitalBombardment]);
+export const MINI_GAMES = Object.freeze([
+  HolographicProtocols,
+  hangarEscape,
+  orbitalBombardment,
+  noyauInstable,
+  balayageLaser,
+  zoneQuarantaine,
+]);
 
 // Pilotes des bots. Sans pilote, les bots d'un mini-jeu restent immobiles.
 const BOT_PILOTS = new Map([
   [HolographicProtocols.id, createHolographicPilot],
   [hangarEscape.id, createHangarPilot],
   [orbitalBombardment.id, createOrbitalPilot],
+  [noyauInstable.id, createCorePilot],
+  [balayageLaser.id, createLaserPilot],
+  [zoneQuarantaine.id, createQuarantinePilot],
 ]);
 
 const MAX_STEPS_PER_FRAME = 5;

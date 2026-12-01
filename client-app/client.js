@@ -12,6 +12,8 @@ import { createNetwork } from './core/network.js';
 import { loadValue, removeValue, saveValue } from './core/storage.js';
 import { createStage } from './engine/stage.js';
 import { createGameManager } from './minigames/GameManager.js';
+import { createKeybindingsMenu } from './ui/keybindings.js';
+import { createScoreboard } from './ui/scoreboard.js';
 import { createUI } from './ui/ui.js';
 import { createUpdateScreen } from './ui/update.js';
 
@@ -85,7 +87,17 @@ const input = createInput({
     if (zoomed) audio.play('zoom');
     refreshHud();
   },
+  // TAB (touche modifiable) maintenue : scores du tournoi, partout sauf dans le lobby.
+  onScoreboard: (open) => {
+    if (open && room && session && phase && phase.phase !== 'lobby') {
+      scoreboard.show(room.players, session.playerId);
+    } else {
+      scoreboard.hide();
+    }
+  },
 });
+const scoreboard = createScoreboard();
+createKeybindingsMenu(input);
 
 // Mode développeur (debug de la map) : la clé est vérifiée par le serveur, qui seul accorde
 // l'accès. Elle est conservée sur cet ordinateur pour être renvoyée après une reconnexion.
@@ -511,6 +523,27 @@ network.on('game:event', (event) => {
     case 'orbReturn':
       if (isSelf) audio.play('orbReturn');
       break;
+    // Noyau Instable, Balayage Laser, Zone de Quarantaine : sons et effets sont joués par
+    // la vue du mini-jeu (voir drainSounds) ; seuls les flashs d'écran passent par ici.
+    case 'laserHit':
+      if (isSelf) ui.flashDamage();
+      break;
+    case 'explosion':
+      if (isSelf) ui.flashDamage();
+      break;
+    case 'dash':
+    case 'leap':
+    case 'pad':
+    case 'bombStart':
+    case 'bombPass':
+    case 'slide':
+    case 'laserPhase':
+    case 'laserAlarm':
+    case 'tilesWarn':
+    case 'tilesZap':
+    case 'wave':
+    case 'domeShrink':
+      break;
     default:
       console.warn('Événement inconnu :', event.type);
   }
@@ -537,5 +570,9 @@ ui.showScreen('home');
 stage.setCameraMode('menu');
 stage.start((delta, frameTime) => {
   gameManager.update(delta, frameTime);
+  // Sons déclenchés par la vue subjective du mini-jeu en cours (bips, alarmes, effets).
+  for (const { name, volume } of gameManager.view?.drainSounds?.() ?? []) {
+    audio.play(name, volume);
+  }
   ui.tick();
 });
