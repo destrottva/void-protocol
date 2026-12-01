@@ -7,16 +7,20 @@
 
 import {
   APPROACH,
+  BRIDGE,
   COVER,
   PLATFORM,
   SPAWN,
   aimDirection,
   arenaRadius,
   boundsAt,
+  bridgeLinks,
   closestRadius,
   createCovers,
   createPlatforms,
+  isWalkable,
   placePlatform,
+  toLocal,
   toWorld,
   turn,
 } from './OrbitalArena.js';
@@ -77,6 +81,10 @@ const DEFLECT_LIFT = 5;
 const DEFLECT_GRAVITY = 20;
 const SHIELD_COS = Math.cos(SHIELD.halfAngle);
 const EPSILON = 1e-6;
+// Limites ouvertes données à la physique : le décor praticable est borné par isWalkable.
+const OPEN_BOUNDS = Object.freeze({ minX: -1e4, maxX: 1e4, minZ: -1e4, maxZ: 1e4 });
+// Au-delà de cette distance, un autre joueur ne gêne pas.
+const NEIGHBOUR_REACH = 4;
 
 const round = (value) => Math.round(value * 1000) / 1000;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -131,6 +139,11 @@ class OrbitalRound {
   #startRadius;
   #radius;
   #standing;
+  // Ponts entre plateformes voisines, fraction de leur déploiement (0 à 1), et vrai une fois
+  // que les plateformes se sont touchées.
+  #links;
+  #bridge = 0;
+  #bridging = false;
   #now = 0;
   #reverseOrder = false;
   #events = [];
@@ -142,6 +155,7 @@ class OrbitalRound {
     this.#startRadius = arenaRadius(owners.length);
     this.#radius = this.#startRadius;
     this.#standing = owners.map(() => true);
+    this.#links = bridgeLinks(owners.length);
     this.#covers = createCovers(owners.length);
     this.#coverHealth = this.#covers.map(() => COVER.health);
 
@@ -149,6 +163,9 @@ class OrbitalRound {
       this.#players.set(id, {
         id,
         index,
+        // Plateforme dont le repère sert à simuler le joueur : la sienne au départ, puis
+        // celle sur laquelle il marche.
+        host: index,
         platform: this.#platforms[index],
         body: createBody(SPAWN),
         yaw: this.#platforms[index].angle,
@@ -206,6 +223,7 @@ class OrbitalRound {
       halfDepth: PLATFORM.halfDepth,
       platforms: this.#platforms.map(({ owner, angle, x, z }) => ({ owner, angle, x, z })),
       covers: this.#covers.map((cover) => ({ ...cover })),
+      bridges: { links: this.#links.map((link) => [...link]), halfWidth: BRIDGE.halfWidth },
       orb: { radius: ORB.radius, gravity: ORB.gravity },
       chargeMs: RULES.chargeS * 1000,
       hitPoints: RULES.hitPoints,
@@ -291,7 +309,10 @@ class OrbitalRound {
     this.#now = timeMs / 1000;
     this.#events = [];
     this.#eliminations = [];
-    if (live !== false && timeMs > 0) this.#approach(dt);
+    if (live !== false && timeMs > 0) {
+      this.#approach(dt);
+      if (this.#bridging) this.#bridge = Math.min(1, this.#bridge + dt / BRIDGE.deployS);
+    }
 
     // L'ordre de traitement alterne pour qu'aucun joueur ne soit favorisé.
     this.#reverseOrder = !this.#reverseOrder;
@@ -348,6 +369,7 @@ class OrbitalRound {
     return {
       radius: round(this.#radius),
       standing: [...this.#standing],
+      bridges: round(this.#bridge),
       covers: [...this.#coverHealth],
       orbs: this.#orbs
         .filter((orb) => visible.has(orb.status))
@@ -377,13 +399,15 @@ class OrbitalRound {
   #approach(dt) {
     const angles = [...this.#players.values()]
       .filter((player) => player.alive)
-      .map((player) => player.platform.angle);
+      .map((player) => this.#platforms[player.index].angle);
     const closest = closestRadius(angles);
     if (closest === null) return;
     const dead = this.#players.size - angles.length;
     const speed = APPROACH.speed + APPROACH.speedPerElimination * dead;
     this.#radius = Math.max(closest, this.#radius - speed * dt);
     for (const platform of this.#platforms) placePlatform(platform, this.#radius);
+    // Les plateformes se touchent : les ponts se déploient et ferment l'anneau.
+    if (this.#radius <= closest + EPSILON) this.#bridging = true;
   }
 
   #updateTimers(player, dt) {
@@ -413,15 +437,85 @@ class OrbitalRound {
     }
   }
 
+  // Vrai quand un point du repère de la plateforme hôte du joueur est praticable.
+  #isWalkableFor(player, x, z) {
+    const world = toWorld(player.platform, { x, y: 0, z });
+    return isWalkable(this.#platforms, this.#links, this.#bridge, world.x, world.z);
+  }
+
+  // Les joueurs marchent sur toutes les plateformes et sur les ponts déployés, sans jamais
+  // pouvoir tomber : le centre reste sur un terrain praticable (parois invisibles).
   #movePlayer(player, dt) {
-    const bounds = boundsAt();
-    const first = player.index * 2;
+    const { body } = player;
+    // Un pont ou une plateforme qui a bougé peut avoir laissé le joueur hors terrain.
+    if (!this.#isWalkableFor(player, body.x, body.z)) {
+      const limits = boundsAt();
+      body.x = clamp(body.x, limits.minX, limits.maxX);
+      body.z = clamp(body.z, limits.minZ, limits.maxZ);
+    }
+    const first = player.host * 2;
     const boxes = [first, first + 1]
       .filter((cover) => this.#coverHealth[cover] > 0)
       .map((cover) => this.#covers[cover]);
     const move = turn(player.move, player.yaw - player.platform.angle);
-    const { jumped } = stepBody(player.body, dt, move, RULES.speed, { boxes, bounds });
+    const before = { x: body.x, z: body.z };
+    const { jumped } = stepBody(body, dt, move, RULES.speed, {
+      boxes,
+      bounds: OPEN_BOUNDS,
+      others: this.#bodiesAround(player),
+    });
     if (jumped) this.#events.push({ type: 'jump', playerId: player.id });
+
+    if (!this.#isWalkableFor(player, body.x, body.z)) {
+      if (this.#isWalkableFor(player, body.x, before.z)) {
+        body.z = before.z;
+        body.vz = 0;
+      } else if (this.#isWalkableFor(player, before.x, body.z)) {
+        body.x = before.x;
+        body.vx = 0;
+      } else {
+        body.x = before.x;
+        body.z = before.z;
+        body.vx = 0;
+        body.vz = 0;
+      }
+    }
+    this.#rehost(player);
+  }
+
+  // Les autres joueurs en jeu et proches, dans le repère de l'hôte : des cylindres solides.
+  #bodiesAround(player) {
+    const here = toWorld(player.platform, player.body);
+    const around = [];
+    for (const other of this.#players.values()) {
+      if (other === player || !other.alive) continue;
+      const there = toWorld(other.platform, other.body);
+      if (Math.hypot(there.x - here.x, there.z - here.z) > NEIGHBOUR_REACH) continue;
+      const local = toLocal(player.platform, there);
+      around.push({ x: local.x, y: local.y, z: local.z, crouched: other.body.crouched });
+    }
+    return around;
+  }
+
+  // Le repère du joueur devient celui de la plateforme dont il vient d'entrer dans l'emprise.
+  #rehost(player) {
+    const inside = (index, point) => {
+      const local = toLocal(this.#platforms[index], point);
+      return Math.abs(local.x) <= PLATFORM.halfWidth && Math.abs(local.z) <= PLATFORM.halfDepth;
+    };
+    const world = toWorld(player.platform, player.body);
+    if (inside(player.host, world)) return;
+    const next = this.#platforms.findIndex((_, index) => inside(index, world));
+    if (next === -1) return;
+    const { body } = player;
+    const velocity = turn({ x: body.vx, z: body.vz }, player.platform.angle - this.#platforms[next].angle);
+    const local = toLocal(this.#platforms[next], world);
+    body.x = local.x;
+    body.z = local.z;
+    body.vx = velocity.x;
+    body.vz = velocity.z;
+    player.host = next;
+    player.platform = this.#platforms[next];
   }
 
   // Orbe que le joueur lancerait maintenant : celle qu'il a capturée d'abord, sinon la
@@ -566,7 +660,6 @@ class OrbitalRound {
       platforms: this.#platforms,
       covers: this.#covers,
       isStanding: (cover) => this.#coverHealth[cover] > 0,
-      isUp: (platform) => this.#standing[platform],
     });
     const keep = (fraction, surface, player) => {
       if (fraction !== null && (first === null || fraction < first.fraction)) {
@@ -780,7 +873,7 @@ export default Object.freeze({
     'Clic gauche : lancer son orbe. Maintenez 1,2 s pour un Super Tir, deux fois plus violent.',
     'Clic droit ou E : bouclier. Au tout dernier instant, la parade parfaite capture l’orbe adverse.',
     '3 points de vie. Vos murets cèdent après 2 impacts.',
-    'Les plateformes se rapprochent peu à peu, plus vite à chaque élimination, et les murets disparaissent à mi-course. Le dernier en vie gagne.',
+    'Les plateformes se rapprochent peu à peu, plus vite à chaque élimination. Quand elles se touchent, des ponts se déploient et forment un anneau : on peut marcher sur toutes les plateformes, sans jamais tomber. Le dernier en vie gagne.',
   ]),
   create(playerIds) {
     return new OrbitalRound(playerIds);

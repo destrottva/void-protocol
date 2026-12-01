@@ -441,6 +441,80 @@ function createDebris(radius) {
   };
 }
 
+// Ponts : une passerelle par couple de plateformes voisines, qui se déploie depuis les deux
+// plateformes (deux demi-segments) quand elles se touchent.
+const BRIDGE_THICKNESS = 0.3;
+const BRIDGE_TOP = -0.03;
+
+function createBridges(setup) {
+  const links = setup.bridges?.links ?? [];
+  const halfWidth = setup.bridges?.halfWidth ?? 1.5;
+  const group = new THREE.Group();
+  const hull = new THREE.MeshStandardMaterial({ color: '#232b40', roughness: 0.5, metalness: 0.7 });
+  const lane = new THREE.MeshBasicMaterial({ color: '#6ff4ff', toneMapped: false });
+  const geometry = new THREE.BoxGeometry(halfWidth * 2, BRIDGE_THICKNESS, 1);
+  const laneGeometry = new THREE.BoxGeometry(0.12, 0.02, 1);
+  const segments = links.flatMap(([from, to]) =>
+    [
+      { from, to },
+      { from: to, to: from },
+    ].map((ends) => {
+      const mesh = new THREE.Mesh(geometry, hull);
+      mesh.receiveShadow = true;
+      const stripe = new THREE.Mesh(laneGeometry, lane);
+      stripe.position.y = BRIDGE_THICKNESS / 2 + 0.011;
+      mesh.add(stripe);
+      mesh.visible = false;
+      group.add(mesh);
+      return { ...ends, mesh };
+    }),
+  );
+
+  return {
+    group,
+    // positions : [{ x, z }] des plateformes ; extension : 0 à 1.
+    update(positions, extension) {
+      for (const { from, to, mesh } of segments) {
+        const a = positions[from];
+        const b = positions[to];
+        const length = Math.hypot(b.x - a.x, b.z - a.z);
+        const reach = (Math.min(1, extension) * length) / 2;
+        mesh.visible = reach > 0.01;
+        if (!mesh.visible) continue;
+        const dx = (b.x - a.x) / length;
+        const dz = (b.z - a.z) / length;
+        mesh.scale.z = reach;
+        mesh.position.set(a.x + dx * (reach / 2), BRIDGE_TOP - BRIDGE_THICKNESS / 2, a.z + dz * (reach / 2));
+        mesh.rotation.y = Math.atan2(dx, dz);
+      }
+    },
+    // Vrai quand (x, z) est sur un pont déployé à la fraction extension.
+    covers(positions, extension, x, z, margin = 0) {
+      if (extension <= 0) return false;
+      const reach = Math.min(1, extension) / 2;
+      for (const [from, to] of links) {
+        const a = positions[from];
+        const b = positions[to];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const length = Math.hypot(dx, dz);
+        if (length < 1e-6) continue;
+        const along = ((x - a.x) * dx + (z - a.z) * dz) / (length * length);
+        const side = ((x - a.x) * dz - (z - a.z) * dx) / length;
+        if (Math.abs(side) > halfWidth + margin) continue;
+        if ((along >= 0 && along <= reach) || (along >= 1 - reach && along <= 1)) return true;
+      }
+      return false;
+    },
+    dispose() {
+      geometry.dispose();
+      laneGeometry.dispose();
+      hull.dispose();
+      lane.dispose();
+    },
+  };
+}
+
 // players : joueurs de la manche ({ id, name, color }).
 function createScene(setup, { players }) {
   const group = new THREE.Group();
@@ -466,7 +540,15 @@ function createScene(setup, { players }) {
   const debris = createDebris(setup.radius);
   group.add(wreck.group, debris.group);
 
+  const bridges = createBridges(setup);
+  group.add(bridges.group);
   let radius = setup.radius;
+  let extension = 0;
+  const positionsAt = () =>
+    platforms.map((platform) => ({
+      x: Math.sin(platform.data.angle) * radius,
+      z: Math.cos(platform.data.angle) * radius,
+    }));
 
   // Aspect d'un muret selon ses points de résistance : intact, fissuré ou détruit.
   function dressCover(cover, health) {
@@ -500,6 +582,7 @@ function createScene(setup, { players }) {
 
       if (game) {
         radius = game.radius;
+        extension = game.bridges ?? 0;
         covers.forEach((cover, index) => dressCover(cover, game.covers[index] ?? 0));
       }
       // Les plateformes restent toujours visibles et emportent leurs murets en avançant ;
@@ -517,6 +600,7 @@ function createScene(setup, { players }) {
         platform.glow.intensity = 22 * lit;
         platform.flame.material.opacity = (0.7 + Math.sin(time * 9 + platform.data.angle * 5) * 0.12) * lit;
       });
+      bridges.update(positionsAt(), extension);
       for (const cover of covers) {
         if (cover.health <= 0) continue;
         const flicker = cover.health === 1 && Math.sin(time * 31) > 0.7 ? 0.35 : 0;
@@ -526,16 +610,18 @@ function createScene(setup, { players }) {
     },
 
     isOverGround(x, z) {
-      return platforms.some((platform) => {
+      const onPlatform = platforms.some((platform) => {
         const local = toLocal(platform, x, z);
         return Math.abs(local.x) <= setup.halfWidth && Math.abs(local.z) <= setup.halfDepth;
       });
+      return onPlatform || bridges.covers(positionsAt(), extension, x, z);
     },
 
     // Les textures modèles ne sont pas attachées à la scène.
     dispose() {
       shieldTextures.intact.dispose();
       shieldTextures.cracked.dispose();
+      bridges.dispose();
       dot.dispose();
     },
   };

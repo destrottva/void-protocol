@@ -101,6 +101,52 @@ export function closestRadius(angles) {
   return Math.max(APPROACH.duelRadius, spacing);
 }
 
+// Ponts : quand les plateformes se touchent, une passerelle relie chaque plateforme à sa
+// voisine (centre à centre, sous le plancher des plateformes) et ferme l'anneau. Elle se
+// déploie depuis les deux plateformes pendant deployS secondes.
+export const BRIDGE = Object.freeze({
+  halfWidth: 1.5,
+  deployS: 3,
+});
+
+// Couples de plateformes voisines reliés par un pont : un seul pont pour un duel, un anneau
+// complet à partir de 3 plateformes, rien quand on est seul.
+export function bridgeLinks(count) {
+  if (count < 2) return [];
+  if (count === 2) return [[0, 1]];
+  return Array.from({ length: count }, (_, index) => [index, (index + 1) % count]);
+}
+
+// Vrai quand le centre d'un joueur peut se tenir en (x, z) (repère du monde) : sur une
+// plateforme (hors marge du bord) ou sur un pont déployé à la fraction extension (0 à 1).
+// Tout le reste est interdit : on ne tombe jamais dans le vide.
+export function isWalkable(platforms, links, extension, x, z) {
+  const bounds = boundsAt();
+  for (const platform of platforms) {
+    const local = toLocal(platform, { x, y: 0, z });
+    if (local.x >= bounds.minX && local.x <= bounds.maxX && local.z >= bounds.minZ && local.z <= bounds.maxZ) {
+      return true;
+    }
+  }
+  if (extension <= 0) return false;
+  const reach = Math.min(1, extension) / 2;
+  const half = BRIDGE.halfWidth - PLATFORM.margin;
+  for (const [from, to] of links) {
+    const a = platforms[from];
+    const b = platforms[to];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const length = Math.hypot(dx, dz);
+    if (length < 1e-6) continue;
+    const along = ((x - a.x) * dx + (z - a.z) * dz) / (length * length);
+    const side = ((x - a.x) * dz - (z - a.z) * dx) / length;
+    if (Math.abs(side) > half) continue;
+    if (along >= 0 && along <= reach) return true;
+    if (along >= 1 - reach && along <= 1) return true;
+  }
+  return false;
+}
+
 // Rotation d'un vecteur horizontal d'un angle autour de la verticale. Les entrées d'un joueur
 // (x vers la droite, z vers l'arrière) passent ainsi dans le repère du monde avec son lacet.
 export function turn({ x, z }, angle) {

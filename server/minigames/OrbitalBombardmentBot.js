@@ -169,7 +169,6 @@ class OrbitalPilot {
       platforms: this.#platforms,
       covers: this.#setup.covers,
       isStanding: (cover) => game.covers[cover] > 0,
-      isUp: (platform) => game.standing[platform],
     };
   }
 

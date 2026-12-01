@@ -418,8 +418,8 @@ Deux modules les appliquent, dans `server/minigames/shared/` :
 | `avatarPhysics.js` | Plateforme en vue plongeante | rayon 0,55, hauteur 1,8 ; 8 unités par seconde | Poussée ; un joueur en train de tomber dans le vide ne gêne plus personne |
 | `boxPhysics.js` | Obstacles (boîtes alignées sur les axes) | rayon 0,5, hauteur 1,9, ou 1,1 accroupi ; vitesse fixée par le mini-jeu | Contre le décor, l'avatar occupe un carré de 1 de côté ; se relever exige de la place au-dessus de la tête ; lancer de rayon pour les tirs |
 
-Dans « Bombardement Orbital », chaque joueur est seul sur sa plateforme : les avatars ne se
-rencontrent jamais.
+Dans « Bombardement Orbital », chaque joueur part seul sur sa plateforme ; une fois les ponts
+déployés (voir « Anneau de ponts »), les avatars se rencontrent et sont des cylindres solides.
 
 ### Classements et points
 
@@ -869,9 +869,21 @@ vide. Manche classique de **120 s**.
   debout : 8 en duel, soit **10** entre les bords qui se font face, et jamais moins de 9,5 entre
   les centres de deux voisines.
 - Les murets avancent avec leur plateforme et restent en place jusqu'à leur destruction par les impacts.
-- La plateforme d'un joueur éliminé ou déconnecté tombe dans le vide : ses murets disparaissent
-  et elle ne gêne plus aucun tir.
+- La plateforme d'un joueur éliminé ou déconnecté reste visible, atténuée, et praticable : seuls
+  ses murets disparaissent.
 - Les bots suivent le déplacement (position des plateformes lue dans `game.radius`).
+
+**Anneau de ponts** (`OrbitalArena.js`, `BRIDGE`)
+
+- Quand le rayon atteint son minimum (les plateformes se touchent), des **ponts** se déploient
+  pendant **3 s**, depuis les deux plateformes voisines vers le milieu : un seul pont en duel,
+  un anneau complet de ponts à partir de 3 plateformes, aucun seul. Un pont relie les centres
+  de deux plateformes voisines, sur 3 de large (bandes praticables de 2 entre les parois).
+- Dès lors, on marche sur **toutes** les plateformes (celles des éliminés comprises) et sur les
+  ponts déployés pour chasser les autres joueurs. Les parois invisibles suivent la
+  silhouette praticable : on ne tombe jamais dans le vide.
+- Les avatars sont des cylindres solides entre eux (aucune poussée). Les murets de chaque
+  plateforme restent des obstacles ; les orbes et boucliers sont inchangés.
 
 **Éliminations et déconnexions** (une exclusion compte comme un départ)
 
@@ -904,6 +916,7 @@ vide. Manche classique de **120 s**.
 
 **Bots** (`OrbitalBombardmentBot.js`)
 
+- Ils restent sur leur plateforme (ils ne chassent pas sur l'anneau).
 - Ils se déplacent latéralement et en profondeur sans passer devant leurs murets, et sautent
   de temps en temps.
 - Contre chaque orbe qui les menace, après 0,2 à 0,35 s de réaction, une seule décision :
@@ -1107,7 +1120,8 @@ encore de forme), `v` (dalle tombée qui se désintègre) ou `-` (dalle disparue
 `setup` : `{ grid, pitch, tileHalf, supportHalf, shapes, announceMs, fallMs, riseMs,
 firstWaveMs }`.
 
-`game` pour `orbital-bombardment` : `{ radius, standing, covers, orbs }`, où `radius` est le
+`game` pour `orbital-bombardment` : `{ radius, standing, covers, bridges, orbs }`, où `bridges`
+est le déploiement des ponts (0 à 1, 0 tant que les plateformes ne se touchent pas) et `radius` est le
 rayon courant du cercle des plateformes (de `setup.radius` vers `setup.minRadius`),
 `standing` dit pour chaque plateforme (dans l'ordre de `setup.platforms`) si elle tient
 encore (`false` : elle est tombée), `covers` les points restants de chaque muret (0 à 2, dans
@@ -1117,7 +1131,7 @@ plateforme du propriétaire et `state` vaut `flying`, `pending` (impact en suspe
 `deflected`. Son `setup` : `{ radius, halfWidth, halfDepth, platforms: [{ owner, angle, x,
 z }], covers: [{ platform, x0, x1, y0, y1, z0, z1 }], orb: { radius, gravity }, chargeMs,
 hitPoints, eyeHeight, shield: { radius, height, halfAngle, durationMs, perfectMs },
-minRadius }`, `radius` étant le rayon de départ, les murets étant décrits dans le repère de leur plateforme
+minRadius, bridges: { links: [[plateforme, plateforme]], halfWidth } }`, `radius` étant le rayon de départ, les murets étant décrits dans le repère de leur plateforme
 (x vers la droite d'un joueur tourné vers le centre, z vers l'extérieur).
 
 Champs de joueur ajoutés par `unstable-core` : `pitch`, `carrier` (porte le Noyau),
