@@ -1911,6 +1911,24 @@ kbd {
   color: var(--muted);
 }
 
+/* ---------- Mise à jour au lancement ---------- */
+
+.update-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: radial-gradient(circle at center, rgba(4, 8, 22, 0.8), rgba(1, 2, 8, 0.96));
+  text-align: center;
+}
+
+.update-screen .progress div {
+  transition: width 0.2s linear;
+}
+
 /* ---------- Animations ---------- */
 
 @keyframes fade {

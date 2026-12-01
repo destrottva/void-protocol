@@ -35,6 +35,7 @@ server/                      Serveur de jeu
 client-app/                  Application de bureau
   main.js                    Processus principal Electron (fenêtre, presse-papiers)
   preload.js                 Pont sécurisé `window.desktop`
+  updater.js                 Mise à jour de l'application installée, au lancement
   index.html                 Écrans de l'interface
   styles.css                 Habillage de l'interface
   client.js                  Point d'entrée client (SERVER_URL en tête de fichier)
@@ -61,6 +62,7 @@ client-app/                  Application de bureau
     killfeed.js              Fil des éliminations pendant les manches
     dom.js                   Outils DOM, boutons à confirmation, pseudos et badge Admin
     colors.js                Les 8 couleurs néon
+    update.js                Écran de mise à jour : progression et messages
   minigames/                 Un module par mini-jeu + gestionnaire central
     GameManager.js           Gestionnaire central et affichage interpolé des avatars
     HolographicProtocols.js  Scène de « Protocoles Holographiques » : dalles et effets
@@ -72,7 +74,9 @@ client-app/                  Application de bureau
 
 Les dossiers `node_modules/` et `client-app/dist/` (installateur généré) ne sont pas
 versionnés. À la racine, le fichier `render.yaml` décrit l'hébergement du serveur (voir
-« Déploiement »).
+« Déploiement ») et `.github/workflows/publication.yml` la publication du jeu (voir
+« Publication et mise à jour automatiques ») : ce sont des fichiers de configuration, pas du
+code du jeu.
 
 ### `server/`
 
@@ -103,7 +107,8 @@ versionnés. À la racine, le fichier `render.yaml` décrit l'hébergement du se
 - `SERVER_URL` est une constante isolée **en haut de `client.js`**. L'adresse du serveur
   n'est écrite nulle part ailleurs. Elle vise le serveur en ligne ; la ligne
   `http://localhost:3000` reste en commentaire juste au-dessus. Pour tester en local,
-  échanger les deux lignes, puis les rétablir avant `npm run dist`.
+  échanger les deux lignes, puis les rétablir avant `npm run dist` et avant tout envoi sur
+  `master` (la publication s'arrête si l'adresse vise un serveur local).
 - Indicateur de connexion (`ui/ui.js`), tant que le serveur ne répond pas :
   - moins de 3 s : mention discrète « Connexion au serveur… » ;
   - ensuite, bandeau avec le temps d'attente : « Réveil du serveur en cours, patientez
@@ -138,12 +143,13 @@ versionnés. À la racine, le fichier `render.yaml` décrit l'hébergement du se
 | `server/` | `npm start` | Lance le serveur |
 | `client-app/` | `npm start` | Lance le jeu en plein écran |
 | `client-app/` | `npm run joueur1` / `npm run joueur2` | Fenêtres de test, profils séparés |
-| `client-app/` | `npm run dist` | Génère l'installateur Windows dans `dist/` |
+| `client-app/` | `npm run dist` | Génère l'installateur Windows dans `dist/`, sans rien publier |
 
-`npm run dist` produit `dist/VOID-PROTOCOL-Setup-<version>.exe` (installateur) et
+`npm run dist` produit `dist/VOID-PROTOCOL-Setup-<version>.exe` (installateur),
 `dist/win-unpacked/VOID PROTOCOL.exe` (lançable sans installation, avec les fichiers qui
-l'accompagnent). L'exécutable n'est pas signé et utilise l'icône Electron par défaut. Il ne
-contient pas le serveur : celui-ci doit tourner à l'adresse `SERVER_URL`.
+l'accompagnent), ainsi que `dist/latest.yml` et le fichier `.blockmap` de l'installateur,
+que lit la mise à jour automatique. L'exécutable n'est pas signé et utilise l'icône Electron
+par défaut. Il ne contient pas le serveur : celui-ci doit tourner à l'adresse `SERVER_URL`.
 
 Options du client : `--windowed` (fenêtre 1280×720) et `--profile=<nom>` (données locales
 séparées). Après `npm install`, le binaire d'Electron s'installe avec
@@ -158,12 +164,53 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 - Un envoi sur la branche déployée qui modifie `server/` ou `render.yaml` redéploie le
   serveur.
 - Le client et le serveur partagent le même protocole : après un changement d'événements,
-  redéployer le serveur et régénérer l'installateur.
+  envoyer les deux côtés ensemble sur `master`. Render redéploie le serveur et GitHub publie
+  le nouvel installateur.
 - Les salons vivent en mémoire : un redéploiement, un redémarrage ou une mise en veille les
   efface.
 - Limites de l'offre gratuite : mise en veille après 15 minutes sans trafic entrant, réveil
   d'environ une minute, redémarrage possible à tout moment, 750 heures par mois et par
   espace de travail.
+
+### Publication et mise à jour automatiques
+
+**Publication** (`.github/workflows/publication.yml`, GitHub Actions)
+
+- Chaque envoi sur `master` qui modifie `client-app/` construit l'installateur sous Windows et
+  le publie dans les « Releases » du dépôt `destrottva/void-protocol`, avec `latest.yml` et le
+  fichier `.blockmap`. Il peut aussi être lancé à la main (onglet « Actions »), sur `master`
+  seulement. Un envoi qui ne modifie que `server/` ne publie rien.
+- Version publiée : `<majeur>.<mineur>.<numéro d'exécution>`. Les deux premiers nombres
+  viennent de `client-app/package.json` (le troisième y est ignoré), le dernier augmente à
+  chaque exécution. Ne jamais faire baisser les deux premiers.
+- La publication s'arrête si `SERVER_URL` vise un serveur local. La version ne devient
+  visible qu'une fois tous ses fichiers envoyés.
+- **Le dépôt doit être public** : le jeu installé lit les publications sans identifiant.
+  Aucune clé n'est écrite dans le dépôt ni dans le jeu.
+- L'installateur n'étant pas signé, la sécurité des mises à jour repose sur celle du compte
+  GitHub : qui peut publier sur le dépôt peut installer un programme chez les joueurs.
+- Render redéploie le serveur et GitHub publie le jeu chacun à son rythme : après un envoi,
+  il faut quelques minutes pour que les deux soient à jour.
+
+**Mise à jour chez le joueur** (`client-app/updater.js` et `ui/update.js`, avec
+`electron-updater`)
+
+- La recherche a lieu **à chaque lancement** de l'application installée, jamais en cours de
+  jeu ni avec `npm start`.
+- Un écran couvre le jeu pendant la recherche, le téléchargement (barre de progression) et
+  l'installation, puis le jeu redémarre seul. « Quitter le jeu » reste disponible jusqu'à
+  l'installation.
+- Le moindre échec laisse jouer avec la version installée, avec un message : recherche sans
+  réponse après 15 s, téléchargement immobile pendant 30 s, erreur réseau ou d'installation.
+- Après 2 installations tentées sans succès, une même version n'est plus retentée : le joueur
+  est invité à télécharger le dernier installateur.
+- La première version dotée de la mise à jour s'installe à la main ; les précédentes ne se
+  mettent pas à jour.
+- Entre le processus principal et l'interface : l'appel `desktop:update-watch` renvoie l'état
+  courant, et `desktop:update-status` en signale chaque changement
+  (`window.desktop.watchUpdates`). États : `{ stage }` avec `checking` ou `ready`,
+  `{ stage: 'downloading', version, percent }`, `{ stage: 'installing', version }` et
+  `{ stage: 'failed', reason, version? }` où `reason` vaut `network` ou `install`.
 
 ## 3. Système de jeu et points
 

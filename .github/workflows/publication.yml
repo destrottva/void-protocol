@@ -1,0 +1,79 @@
+# Publication automatique du jeu.
+#
+# Chaque envoi sur `master` qui modifie `client-app/` construit l'installateur Windows et le
+# publie dans les « Releases » du dépôt. Au lancement, le jeu installé y trouve la nouvelle
+# version, la télécharge et redémarre. Le dépôt doit être public.
+#
+# Version publiée : les deux premiers nombres viennent de `client-app/package.json`, le
+# troisième est le numéro d'exécution de ce fichier. Il augmente donc à chaque publication.
+
+name: Publication du jeu
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'client-app/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Une publication à la fois, dans l'ordre des envois.
+concurrency:
+  group: publication
+  cancel-in-progress: false
+
+jobs:
+  publication:
+    if: github.ref == 'refs/heads/master'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: client-app
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: client-app/package-lock.json
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Numéroter la version
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+          version="$base.$GITHUB_RUN_NUMBER"
+          npm version "$version" --no-git-tag-version
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # Un installateur qui viserait un serveur local ne doit jamais partir chez les joueurs.
+      - name: Vérifier l'adresse du serveur
+        run: |
+          if grep -qE "^const SERVER_URL = '[^']*(localhost|127\.0\.0\.1)" client.js; then
+            echo "::error::SERVER_URL vise un serveur local dans client-app/client.js."
+            exit 1
+          fi
+
+      - name: Construire l'installateur
+        run: npm run dist
+
+      # Les fichiers sont tous envoyés avant que la version ne devienne visible : le jeu ne
+      # trouve jamais une publication incomplète.
+      - name: Publier la version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "v$VERSION"
+          "dist/VOID-PROTOCOL-Setup-$VERSION.exe"
+          "dist/VOID-PROTOCOL-Setup-$VERSION.exe.blockmap"
+          dist/latest.yml
+          --target "$GITHUB_SHA"
+          --title "VOID PROTOCOL $VERSION"
+          --generate-notes
+          --latest

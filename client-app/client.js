@@ -13,6 +13,7 @@ import { loadValue, removeValue, saveValue } from './core/storage.js';
 import { createStage } from './engine/stage.js';
 import { createGameManager } from './minigames/GameManager.js';
 import { createUI } from './ui/ui.js';
+import { createUpdateScreen } from './ui/update.js';
 
 const PROFILE_KEY = 'voidprotocol.profile';
 const SESSION_KEY = 'voidprotocol.session';
@@ -470,6 +471,13 @@ network.on('session:replaced', () => {
   exitRoom({ forget: false });
   ui.toast('Votre place a été reprise par une autre connexion.');
 });
+
+window.desktop?.watchUpdates(
+  createUpdateScreen({
+    onQuit: () => window.desktop.quit(),
+    onFailed: (message) => ui.toast(message),
+  }),
+);
 
 ui.setProfile(profile);
 ui.setMuted(audio.isMuted());

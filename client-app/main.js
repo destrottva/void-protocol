@@ -6,6 +6,7 @@
 
 const path = require('node:path');
 const { app, BrowserWindow, Menu, clipboard, ipcMain } = require('electron');
+const { registerUpdates } = require('./updater.js');
 
 const windowed = process.argv.includes('--windowed');
 const profile = process.argv
@@ -69,6 +70,8 @@ ipcMain.on('desktop:toggle-fullscreen', (event) => {
 });
 
 ipcMain.on('desktop:quit', () => app.quit());
+
+registerUpdates();
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);

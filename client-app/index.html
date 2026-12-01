@@ -272,6 +272,17 @@
     <div id="toasts" class="toasts" aria-live="polite"></div>
   </main>
 
+  <!-- Hors de #ui, rendu inerte tant que cet écran est affiché. -->
+  <div id="update-screen" class="update-screen" role="dialog" aria-modal="true" aria-labelledby="update-title" hidden>
+    <div class="panel narrow">
+      <h2 id="update-title">Mise à jour</h2>
+      <p id="update-message" role="status"></p>
+      <div id="update-progress" class="progress"><div id="update-bar"></div></div>
+      <p id="update-detail" class="waiting"></p>
+      <button type="button" id="btn-update-quit" class="link">Quitter le jeu</button>
+    </div>
+  </div>
+
   <script type="module" src="client.js"></script>
 </body>
 </html>

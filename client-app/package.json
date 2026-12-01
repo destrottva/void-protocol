@@ -10,9 +10,10 @@
     "start": "electron .",
     "joueur1": "electron . --windowed --profile=joueur1",
     "joueur2": "electron . --windowed --profile=joueur2",
-    "dist": "electron-builder --win"
+    "dist": "electron-builder --win --publish never"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "socket.io-client": "^4.8.4",
     "three": "^0.181.2"
   },
@@ -30,6 +31,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "updater.js",
       "index.html",
       "styles.css",
       "client.js",
@@ -40,6 +42,13 @@
       "package.json",
       "!node_modules/three/examples/**",
       "!node_modules/three/src/**"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "destrottva",
+        "repo": "void-protocol"
+      }
     ],
     "win": {
       "target": [
