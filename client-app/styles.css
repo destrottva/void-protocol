@@ -2453,3 +2453,90 @@ kbd {
 .stun-flash.flash {
   animation: damage 0.7s ease-out;
 }
+
+/* Roulette de sélection du mini-jeu */
+.roulette-window {
+  position: relative;
+  overflow: hidden;
+  margin: 1.2rem 0;
+  border: 1px solid var(--cyan);
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 0 28px rgba(54, 230, 255, 0.18);
+}
+
+.roulette-reel {
+  display: flex;
+  width: max-content;
+  padding: 0.6rem 0;
+  will-change: transform;
+}
+
+.roulette-card {
+  display: flex;
+  flex: 0 0 200px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  height: 150px;
+  margin-right: 16px;
+  padding: 0.6rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: center;
+}
+
+.roulette-card .icon {
+  width: 2.6rem;
+  height: 2.6rem;
+  fill: var(--cyan);
+}
+
+.roulette-card.winner {
+  border-color: var(--amber);
+  background: rgba(255, 190, 60, 0.18);
+  box-shadow: 0 0 26px rgba(255, 190, 60, 0.55);
+}
+
+.roulette-card.winner .icon {
+  fill: var(--amber);
+}
+
+.roulette-pointer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--amber);
+  box-shadow: 0 0 12px var(--amber);
+}
+
+#roulette-result {
+  min-height: 1.6rem;
+  color: var(--amber);
+  font-size: 1.3rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.roulette-left {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.roulette-left li {
+  padding: 0.2rem 0.7rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}

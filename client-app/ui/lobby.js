@@ -25,7 +25,7 @@ const EMOTES = Object.freeze({
 const CHAT_LIMIT = 50;
 
 // Habillage des cartes des mini-jeux ; leur nom vient du serveur.
-const GAME_CARDS = Object.freeze({
+export const GAME_CARDS = Object.freeze({
   'holographic-protocols': {
     icon: 'grid',
     tagline: 'Rejoignez la bonne dalle avant que le sol ne cède.',

@@ -249,6 +249,14 @@ function applyPhase(nextPhase) {
       gameManager.unload();
       ui.showScreen('lobby');
       break;
+    case 'roulette':
+      leaveRound();
+      gameManager.unload();
+      ui.showRoulette(phase, {
+        tick: () => audio.play('rouletteTick'),
+        land: () => audio.play('rouletteLand'),
+      });
+      break;
     case 'rules':
       leaveRound();
       gameManager.unload();

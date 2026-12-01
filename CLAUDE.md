@@ -360,7 +360,8 @@ message refusé est remis dans le champ de saisie.
     hasard. Chacun sort une fois avant qu'aucun ne revienne, et aucun n'est joué deux fois de
     suite.
   - **Sélection sur-mesure** : une carte cliquable par mini-jeu, toutes actives au départ.
-    Chaque mini-jeu retenu est joué **une fois**, dans l'ordre du registre. Sans aucune carte
+    Chaque mini-jeu retenu est joué **une fois**, dans un ordre tiré au hasard (roulette, voir
+    plus bas), et non dans celui du registre. Sans aucune carte
     active, « Lancer la partie » est grisé et le serveur refuse le lancement (« Sélectionnez
     au moins un mini-jeu »).
   - **Manches par mini-jeu** (les deux modes) : **1, 2 ou 3** (1 par défaut). Pour un
@@ -374,6 +375,21 @@ message refusé est remis dans le champ de saisie.
   Surveillance », « Bombardement Orbital », « Noyau Instable », « Balayage Laser »,
   « Zone de Quarantaine », « Protocole Fantôme », « L'Œil de la Sentinelle », « Gravité Zéro »,
   puis « Pluie de Météores ».
+- **Roulette** (phase `roulette`, 6 s, `TIMINGS.rouletteMs`) : avant l'écran des règles de
+  **chaque mini-jeu** (pas avant chaque manche), en mode Tournoi comme en Sélection sur-mesure,
+  dès que la partie compte au moins 2 mini-jeux (avec un seul, pas de roulette).
+  - Le **serveur tire** : l'ordre est fixé au lancement (`buildPlaylist`) et la phase annonce le
+    mini-jeu désigné (`game`) et les candidats encore en lice (`roulette.candidates`). Le client
+    anime seulement le défilement (`ui.showRoulette`, cartes de `GAME_CARDS`, tics sonores
+    `rouletteTick`, son d'arrivée `rouletteLand`) et s'arrête sur `game` après environ 4,5 s,
+    puis marque une pause de 1,5 s. Un joueur qui se reconnecte en cours de roulette retrouve
+    l'animation à la bonne étape (elle suit `remainingMs`).
+  - **Aucun mini-jeu ne revient** avant que tout le cycle ait été joué : les candidats sont ceux
+    du cycle en cours qui n'ont pas encore été joués (tout le registre en mode Tournoi, la
+    sélection en mode sur-mesure). En mode Tournoi avec 2 à 6 mini-jeux sur 10, la roulette ne
+    boucle jamais.
+  - L'Admin garde son menu (« Retour au lobby ») pendant la roulette. Il n'y a ni bouton « Prêt »
+    ni fin forcée de manche à ce stade.
 - Déroulement de chaque manche : écran des règles (10 s au plus) → compte à rebours
   `3, 2, 1, GO` → manche → tableau des scores (5 s). L'écran des règles précède **chaque**
   manche. Après la dernière manche du dernier mini-jeu : podium final. Les mini-jeux à
@@ -1305,6 +1321,7 @@ Données de `tournament:phase` :
 |---------|--------|
 | `lobby` | aucun autre |
 | `rules`, `countdown`, `playing`, `scores`, `podium` | `durationMs`, `remainingMs`, `round: { gameNumber, gameCount, roundNumber, roundsPerGame, unit, isLast }`, `game: { id, name, rules }` |
+| `roulette` | `durationMs` (6 000), `remainingMs`, `round` (sans `isLast` utile), `game: { id, name, rules }` : le mini-jeu tiré, `roulette: { candidates: [{ id, name }] }` : les mini-jeux encore en lice, dont le tiré |
 | `rules` en plus | `ready: { readyIds, playerCount }` (`durationMs` reste à 10 000 même si l'attente est raccourcie) |
 | `countdown`, `playing` en plus | `setup` (propre au mini-jeu), `state` (comme `game:state`) |
 | `scores` en plus | `results: [{ id, name, color, rank, points, eliminations, survived }]` (`rank` vaut `null` pour un absent), `standings` |

@@ -47,6 +47,8 @@ export const PLAYER_COLORS = Object.freeze([
 export const POINTS_BY_RANK = Object.freeze([10, 8, 6, 4, 3, 2, 1, 0]);
 
 export const TIMINGS = Object.freeze({
+  // Roulette qui désigne le prochain mini-jeu, avant ses règles.
+  rouletteMs: 6_000,
   rulesMs: 10_000,
   // Attente restante quand tous les joueurs connectés sont prêts (les bots le sont d'office).
   rulesReadyMs: 2_000,

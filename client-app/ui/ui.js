@@ -5,9 +5,9 @@
 import { SHAPES, svgPoints } from '../engine/shapes.js';
 import { createAdminMenu } from './admin.js';
 import { PLAYER_COLORS } from './colors.js';
-import { $, confirmable, element, playerTag, setAdminId } from './dom.js';
+import { $, confirmable, element, icon, playerTag, setAdminId } from './dom.js';
 import { createKillfeed } from './killfeed.js';
-import { createLobby } from './lobby.js';
+import { GAME_CARDS, createLobby } from './lobby.js';
 
 // Préfixe des pseudos de bots (BOT_PREFIX côté serveur), interdit aux joueurs.
 const BOT_PREFIX_PATTERN = /^\[\s*bot\s*\]/i;
@@ -17,10 +17,14 @@ const CODE_PATTERN = /^[A-Z]{4}$/;
 const SLOW_CONNECTION_MS = 3000;
 const UNREACHABLE_MS = 90_000;
 
-const SCREENS = ['home', 'menu', 'lobby', 'rules', 'game', 'scores', 'podium'];
-const TOURNAMENT_SCREENS = new Set(['rules', 'game', 'scores']);
+const SCREENS = ['home', 'menu', 'lobby', 'roulette', 'rules', 'game', 'scores', 'podium'];
+const TOURNAMENT_SCREENS = new Set(['roulette', 'rules', 'game', 'scores']);
 // Écrans d'une partie autres que la manche, pendant lesquels l'Admin garde son menu.
-const PARTY_SCREENS = new Set(['rules', 'scores', 'podium']);
+const PARTY_SCREENS = new Set(['roulette', 'rules', 'scores', 'podium']);
+// Roulette : cartes de 200 px (+ 16 de marge), temps de rotation et de pause finale.
+const ROULETTE_CARD_PX = 216;
+const ROULETTE_HOLD_MS = 1500;
+const ROULETTE_MIN_CARDS = 36;
 // Libellés des états d'un joueur pendant une manche.
 const STATUS_LABELS = Object.freeze({
   alive: 'en vie',
@@ -474,7 +478,7 @@ export function createUI(handlers) {
       for (const screen of SCREENS) $(`screen-${screen}`).hidden = screen !== name;
       $('btn-leave').hidden = !TOURNAMENT_SCREENS.has(name);
       disarmLeave();
-      if (name !== 'rules' && name !== 'scores') phaseTimer = null;
+      if (name !== 'rules' && name !== 'scores' && name !== 'roulette') phaseTimer = null;
       // La dernière élimination d'une manche reste lisible sur le tableau des scores.
       if (name !== 'game' && name !== 'scores') killfeed.clear();
       if (name !== 'game') {
@@ -546,6 +550,78 @@ export function createUI(handlers) {
       debugPaused = paused;
       $('debug-actions').hidden = !hasGame;
       $('debug-pause').textContent = paused ? 'Reprendre les vagues' : 'Pause des vagues';
+    },
+
+    // Roulette : défile sur les mini-jeux encore en lice puis s'arrête sur celui que le serveur
+    // a tiré (payload.game). L'animation suit le temps restant de la phase, donc un joueur qui
+    // revient en cours de route la retrouve à la bonne étape. Le client ne tire rien.
+    // sounds : { tick(), land() }.
+    showRoulette(payload, sounds) {
+      currentPhase = 'roulette';
+      const { candidates } = payload.roulette;
+      const target = payload.game.id;
+      $('roulette-round').textContent = roundLabel(payload.round);
+      $('roulette-title').textContent = 'Tirage du mini-jeu';
+      $('roulette-result').textContent = '';
+
+      // Ordre de défilement : les candidats mélangés, répétés ; le tiré en avant-dernière carte.
+      const order = candidates.map((entry) => entry.id);
+      const cards = [];
+      while (cards.length < ROULETTE_MIN_CARDS) {
+        const lap = [...order].sort(() => Math.random() - 0.5);
+        if (cards.length > 0 && lap.length > 1 && lap[0] === cards.at(-1)) lap.push(lap.shift());
+        cards.push(...lap);
+      }
+      const landing = cards.length - 2;
+      cards[landing] = target;
+      const names = new Map(candidates.map((entry) => [entry.id, entry.name]));
+
+      $('roulette-reel').replaceChildren(
+        ...cards.map((id) => {
+          const style = GAME_CARDS[id];
+          const card = element('div', `roulette-card ${id}`);
+          card.append(icon(style?.icon ?? 'grid'), element('strong', '', names.get(id) ?? id));
+          return card;
+        }),
+      );
+      $('roulette-played').replaceChildren(
+        ...candidates.map((entry) => {
+          const chip = element('li', entry.id === target ? 'drawn' : '', entry.name);
+          chip.dataset.id = entry.id;
+          return chip;
+        }),
+      );
+
+      api.showScreen('roulette');
+      const reel = $('roulette-reel');
+      const spinMs = Math.max(1, payload.durationMs - ROULETTE_HOLD_MS);
+      const windowNode = reel.parentElement;
+      // Centre d'une carte : sa largeur est ROULETTE_CARD_PX moins la marge de 16.
+      const cardCenter = (index) => index * ROULETTE_CARD_PX + (ROULETTE_CARD_PX - 16) / 2;
+      let lastCard = -1;
+      let landed = false;
+      startPhaseTimer(payload, (remaining, duration) => {
+        const half = windowNode.clientWidth / 2;
+        // Écran pas encore mis en page : on attend l'image suivante.
+        if (half === 0) return;
+        const finalOffset = cardCenter(landing) - half;
+        const elapsed = duration - remaining;
+        const progress = Math.min(1, elapsed / spinMs);
+        const offset = finalOffset * (1 - (1 - progress) ** 4);
+        reel.style.transform = `translateX(${-offset}px)`;
+        const under = Math.floor((offset + half) / ROULETTE_CARD_PX);
+        if (under !== lastCard) {
+          // Pas de tic pour la position de départ ni pour un retour en cours de route.
+          if (lastCard !== -1 && progress < 1) sounds.tick();
+          lastCard = under;
+        }
+        if (progress >= 1 && !landed) {
+          landed = true;
+          reel.children[landing]?.classList.add('winner');
+          $('roulette-result').textContent = names.get(target) ?? '';
+          sounds.land();
+        }
+      });
     },
 
     showRules(payload, selfId) {

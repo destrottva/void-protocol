@@ -415,6 +415,14 @@ export function createAudio() {
     microShield: (v) => {
       tone({ from: 1000, to: 1700, duration: 0.2, type: 'triangle', volume: 0.4 * v });
     },
+    rouletteTick: (v) => {
+      tone({ from: 900, to: 600, duration: 0.05, type: 'square', volume: 0.16 * v });
+    },
+    rouletteLand: (v) => {
+      [392, 523, 659, 784].forEach((frequency, index) => {
+        tone({ from: frequency, duration: 0.3, type: 'triangle', volume: 0.45 * v, delay: index * 0.08 });
+      });
+    },
     roundWin: (v) => {
       [523, 659, 784].forEach((frequency, index) => {
         tone({ from: frequency, duration: 0.2, type: 'triangle', volume: 0.5 * v, delay: index * 0.1 });

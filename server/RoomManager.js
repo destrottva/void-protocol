@@ -208,6 +208,7 @@ export class RoomManager {
 
     room.tournament = new Tournament({
       playlist,
+      pool: room.mode === 'custom' ? playlist : MINI_GAMES,
       roundsPerGame: room.roundsPerGame,
       getPlayers: () =>
         [...room.players.values()].map((player) => ({

@@ -102,7 +102,7 @@ function shuffle(items, random) {
 }
 
 // Liste des mini-jeux d'une partie, fixée à son lancement.
-//  - 'custom' : chaque mini-jeu sélectionné une fois, dans l'ordre du registre.
+//  - 'custom' : chaque mini-jeu sélectionné une fois, dans un ordre tiré au hasard.
 //  - 'tournament' : gameCount mini-jeux tirés au hasard. Chacun sort une fois avant
 //    qu'aucun ne revienne, et aucun n'est joué deux fois de suite s'il y en a plusieurs.
 export function buildPlaylist(
@@ -110,7 +110,12 @@ export function buildPlaylist(
   games = MINI_GAMES,
   random = Math.random,
 ) {
-  if (mode === 'custom') return games.filter((game) => selectedGames.includes(game.id));
+  if (mode === 'custom') {
+    return shuffle(
+      games.filter((game) => selectedGames.includes(game.id)),
+      random,
+    );
+  }
   const playlist = [];
   let bag = [];
   while (playlist.length < gameCount) {
@@ -137,6 +142,8 @@ function createClassicSeries(game, roundCount) {
 
 export class Tournament {
   #playlist;
+  // Mini-jeux parmi lesquels la roulette tire (tout le registre, ou la sélection sur-mesure).
+  #pool;
   // Réglage du salon, fixé au lancement.
   #roundsPerGame;
   #getPlayers;
@@ -167,8 +174,10 @@ export class Tournament {
   // roundsPerGame : manches jouées par mini-jeu avant de passer au suivant.
   // getPlayers() renvoie [{ id, name, color, connected, bot }] dans l'ordre d'arrivée.
   // broadcast(event, payload) diffuse à tout le salon.
-  constructor({ playlist, roundsPerGame, getPlayers, broadcast, onScoresChanged }) {
+  // pool : les mini-jeux que la roulette affiche (par défaut, la liste elle-même).
+  constructor({ playlist, pool = playlist, roundsPerGame, getPlayers, broadcast, onScoresChanged }) {
     this.#playlist = playlist;
+    this.#pool = pool;
     this.#roundsPerGame = roundsPerGame;
     this.#getPlayers = getPlayers;
     this.#broadcast = broadcast;
@@ -189,7 +198,16 @@ export class Tournament {
   }
 
   start() {
-    this.#startRules();
+    this.#startRoulette();
+  }
+
+  // Mini-jeux encore en lice sur la roulette : ceux du cycle en cours qui n'ont pas été joués.
+  // Le mini-jeu tiré en fait partie ; un mini-jeu ne revient qu'une fois le cycle terminé.
+  #rouletteCandidates() {
+    const size = this.#pool.length;
+    const cycleStart = Math.floor(this.#gameIndex / size) * size;
+    const played = new Set(this.#playlist.slice(cycleStart, this.#gameIndex).map((g) => g.id));
+    return this.#pool.filter((game) => !played.has(game.id));
   }
 
   dispose() {
@@ -212,6 +230,11 @@ export class Tournament {
       game: { id: game.id, name: game.name, rules: game.rules },
     };
 
+    if (this.#phase === 'roulette') {
+      payload.roulette = {
+        candidates: this.#rouletteCandidates().map((entry) => ({ id: entry.id, name: entry.name })),
+      };
+    }
     if (this.#phase === 'rules') {
       payload.ready = this.#readyStatus();
     }
@@ -305,7 +328,8 @@ export class Tournament {
     const ownSeries = this.#hasOwnSeries;
     const gameNumber = this.#gameIndex + 1;
     // Sur l'écran des règles, la manche annoncée est celle qui va commencer.
-    const roundNumber = this.#phase === 'rules' ? this.#roundNumber + 1 : this.#roundNumber;
+    const upcoming = this.#phase === 'rules' || this.#phase === 'roulette';
+    const roundNumber = upcoming ? this.#roundNumber + 1 : this.#roundNumber;
     // Une série propre n'est connue qu'à la fin des règles.
     const roundsPerGame = ownSeries ? (this.#series?.roundCount ?? null) : this.#roundsPerGame;
     const closesGame = ownSeries
@@ -336,6 +360,23 @@ export class Tournament {
     clearInterval(this.#loop);
     this.#timer = null;
     this.#loop = null;
+  }
+
+  // Roulette avant le premier écran des règles d'un mini-jeu. Elle est inutile avec un seul
+  // mini-jeu dans la partie.
+  #startRoulette() {
+    if (this.#playlist.length < 2) {
+      this.#startRules();
+      return;
+    }
+    this.#clearTimers();
+    this.#round = null;
+    this.#participants.clear();
+    this.#ready.clear();
+    this.#interim = false;
+    this.#setPhase('roulette', TIMINGS.rouletteMs);
+    this.#announcePhase();
+    this.#timer = setTimeout(() => this.#startRules(), TIMINGS.rouletteMs);
   }
 
   #startRules() {
@@ -686,7 +727,7 @@ export class Tournament {
       this.#gameIndex += 1;
       this.#series = null;
       this.#roundNumber = 0;
-      this.#startRules();
+      this.#startRoulette();
       return;
     }
     this.#clearTimers();

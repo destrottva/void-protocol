@@ -4,7 +4,7 @@
 
 import { $, confirmable, element, playerTag } from './dom.js';
 
-const PARTY_PHASES = new Set(['rules', 'countdown', 'playing', 'scores', 'podium']);
+const PARTY_PHASES = new Set(['roulette', 'rules', 'countdown', 'playing', 'scores', 'podium']);
 const ROUND_PHASES = new Set(['countdown', 'playing']);
 
 // handlers : onForceEnd, onReturnToLobby, onKick(id), onToggleDebug.
