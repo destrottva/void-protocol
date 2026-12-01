@@ -161,14 +161,16 @@ function wrapAngle(angle) {
   return ((((angle + Math.PI) % turn) + turn) % turn) - Math.PI;
 }
 
-// Les champs de sprint et de visée (sprint, zoom, yaw, pitch, viewTime) sont facultatifs :
-// seuls les mini-jeux en vue subjective les envoient. Absents, ils valent false ou null
-// (« inchangé »).
+// Les champs de sprint, de bouclier et de visée (sprint, shield, cancel, zoom, yaw, pitch,
+// viewTime) sont facultatifs : seuls certains mini-jeux les utilisent. Absents, ils valent
+// false ou null (« inchangé »).
 export function parseInput(payload) {
   if (!isPlainObject(payload)) return null;
   const { x, z, jump, action, sprint = false, zoom = false, yaw, pitch, viewTime } = payload;
+  const { shield = false, cancel = false } = payload;
   if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
-  if ([jump, action, sprint, zoom].some((value) => typeof value !== 'boolean')) return null;
+  const flags = [jump, action, sprint, zoom, shield, cancel];
+  if (flags.some((value) => typeof value !== 'boolean')) return null;
   if (![yaw, pitch, viewTime].every(isOptionalNumber)) return null;
   const clamp = (value, limit = 1) => Math.max(-limit, Math.min(limit, value));
   return {
@@ -178,6 +180,8 @@ export function parseInput(payload) {
     action,
     sprint,
     zoom,
+    shield,
+    cancel,
     yaw: yaw === undefined ? null : wrapAngle(yaw),
     pitch: pitch === undefined ? null : clamp(pitch, MAX_PITCH),
     viewTime: viewTime ?? null,

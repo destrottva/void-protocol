@@ -338,6 +338,40 @@ export function createUI(handlers) {
     $('hud-stamina').style.width = `${vitals.stamina * 100}%`;
   }
 
+  // Duel à distance : points de vie et orbes. duel vaut null pour qui n'en a pas :
+  // { hp, maxHp, charge, own: { held, color, status }, captured: { name, color } | null,
+  // invulnerable }.
+  function renderDuel(duel) {
+    $('hud-duel').hidden = !duel;
+    if (!duel) return;
+    const segments = $('duel-hp');
+    while (segments.children.length > duel.maxHp) segments.lastElementChild.remove();
+    while (segments.children.length < duel.maxHp) segments.append(element('li'));
+    [...segments.children].forEach((segment, index) => {
+      segment.classList.toggle('empty', index >= duel.hp);
+    });
+    $('hud-duel').classList.toggle('critical', duel.hp === 1);
+    $('hud-duel').classList.toggle('invulnerable', duel.invulnerable);
+
+    $('duel-own').style.setProperty('--orb', duel.own.color);
+    $('duel-own').classList.toggle('missing', !duel.own.held);
+    $('duel-own-status').textContent = duel.own.status;
+
+    $('duel-captured').hidden = !duel.captured;
+    if (!duel.captured) return;
+    $('duel-captured').style.setProperty('--orb', duel.captured.color);
+    $('duel-captured-status').textContent = `De ${duel.captured.name} · part en premier`;
+  }
+
+  // Le réticule s'écarte avec la charge et palpite quand elle est complète.
+  function renderCrosshair(crosshair, charge) {
+    const node = $('hud-crosshair');
+    node.hidden = !crosshair;
+    if (!crosshair) return;
+    node.className = `crosshair ${crosshair}${charge >= 1 ? ' full' : ''}`;
+    node.style.setProperty('--spread', String(charge));
+  }
+
   function startPhaseTimer(payload, render) {
     phaseTimer = {
       endsAt: performance.now() + payload.remainingMs,
@@ -394,6 +428,7 @@ export function createUI(handlers) {
 
   function clearHudEffects() {
     $('hud-damage').classList.remove('flash');
+    $('hud-parry').classList.remove('flash');
     $('hud-hitmarker').className = 'hitmarker';
   }
 
@@ -529,11 +564,13 @@ export function createUI(handlers) {
       zoomed,
       briefing,
       vitals,
+      duel,
       players,
       objective,
     }) {
       renderObjective(objective ?? null);
       renderVitals(spectating ? null : (vitals ?? null));
+      renderDuel(spectating ? null : (duel ?? null));
       $('hud-timer').textContent = formatTime(timeLeftMs);
       $('hud-alive').textContent = counter;
       $('hud-role').hidden = !role;
@@ -555,8 +592,7 @@ export function createUI(handlers) {
         players.some((player) => player.isSelf && player.status === 'saved'),
       );
       $('hud-view').textContent = followedName ? `Vue : ${followedName}` : 'Vue d’ensemble';
-      $('hud-crosshair').hidden = !crosshair;
-      if (crosshair) $('hud-crosshair').className = `crosshair ${crosshair}`;
+      renderCrosshair(crosshair, duel?.charge ?? 0);
       $('hud-zoom').hidden = !zoomed;
       $('hud-lock').hidden = !(immersed && !locked);
       renderBriefing(briefing);
@@ -585,7 +621,12 @@ export function createUI(handlers) {
       replay($('hud-damage'), 'flash');
     },
 
-    // Confirmation d'un tir réussi : blanche au corps, rouge à la tête.
+    // Éclair cyan d'une parade parfaite.
+    flashParry() {
+      replay($('hud-parry'), 'flash');
+    },
+
+    // Confirmation d'un tir réussi : blanche au corps, rouge à la tête ou en Super Tir.
     hitmarker(zone) {
       $('hud-hitmarker').className = `hitmarker ${zone}`;
       replay($('hud-hitmarker'), 'show');

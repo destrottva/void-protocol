@@ -35,8 +35,10 @@ export function createEffects(parent) {
   }
 
   return {
-    // Désintégration à l'élimination par défaut ; plus petite pour un impact.
-    burst(position, color, { count = 70, size = 0.32, speed = 8, duration = 1.1 } = {}) {
+    // Désintégration à l'élimination par défaut ; plus petite pour un impact. soft : des
+    // éclats ronds, pour ceux qui passent près d'une caméra subjective.
+    burst(position, color, options = {}) {
+      const { count = 70, size = 0.32, speed = 8, duration = 1.1, soft = false } = options;
       const positions = new Float32Array(count * 3);
       const velocities = Array.from({ length: count }, () =>
         new THREE.Vector3()
@@ -51,6 +53,7 @@ export function createEffects(parent) {
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
+        ...(soft && { map: dot }),
       });
       const points = new THREE.Points(geometry, material);
       points.position.copy(position);

@@ -2,19 +2,23 @@
 // et interpole les états reçus du serveur.
 //
 // Contrat d'un module de mini-jeu :
-//   { id, controlsHint, createScene(setup), createView? }
+//   { id, controlsHint, createScene(setup, { players }), createView? }
+// `players` vaut [{ id, name, color }], les joueurs du salon au chargement de la manche.
 // createScene renvoie { group, update(delta, time, game), isOverGround(x, z) }. `game` est
 // l'état propre au mini-jeu (game:state.game), ou null. Facultatifs : viewpoints (cadrages
-// de la caméra), setPrep(prep), hud(game) (objectif du HUD), setDebug(enabled) et
-// dispose() (ressources non attachées à la scène, libérées au déchargement).
+// de la caméra), setPrep(prep), hud(game) (objectif du HUD), setDebug(enabled),
+// handleEvent(event) (réaction du décor à un game:event) et dispose() (ressources non
+// attachées à la scène, libérées au déchargement).
 // Facultatifs sur le module : pushStyle ('electric') et hitbox
 // { radius, height, crouchedHeight? }, cylindre affiché en mode debug.
 //
 // createView est réservé aux mini-jeux en vue subjective. Il reçoit
-// { setup, selfId, effects, readLook } et renvoie :
+// { setup, selfId, effects, readLook, players } et renvoie :
 //   { group, role, controls, blindDuringPrep, controlsHint,
-//     pushState(state), update(delta, shown, fighters), driveCamera(camera, delta),
+//     pushState(state), update(delta, shown, fighters, frame), driveCamera(camera, delta),
 //     handleEvent(event, fighter), isFollowable(player), describeHud(state, prep) }
+// `frame` vaut { from, to, alpha, time } : les deux états qui encadrent l'image affichée.
+// Facultatif : charge, de 0 à 1, la charge en cours du joueur local (son continu).
 
 import { createSnapshotBuffer } from '../core/snapshots.js';
 import { createAvatar } from '../engine/avatar.js';
@@ -23,9 +27,12 @@ import { createEffects } from '../engine/effects.js';
 import * as THREE from '../engine/three.js';
 import hangarEscape from './HangarEscape.js';
 import holographicProtocols from './HolographicProtocols.js';
+import orbitalBombardment from './OrbitalBombardment.js';
 
 // Tous les mini-jeux que le client sait afficher : le serveur décide de ce qui est joué.
-const MINI_GAMES = new Map([holographicProtocols, hangarEscape].map((game) => [game.id, game]));
+const MINI_GAMES = new Map(
+  [holographicProtocols, hangarEscape, orbitalBombardment].map((game) => [game.id, game]),
+);
 const HITBOX_COLOR = '#39ff14';
 // Cylindre de collision d'un avatar quand le mini-jeu n'en précise pas.
 const DEFAULT_HITBOX = Object.freeze({ radius: 0.55, height: 1.8 });
@@ -189,7 +196,7 @@ export function createGameManager(stage, { readLook }) {
       selfId = playerId;
       module = MINI_GAMES.get(gameId);
       if (!module) throw new Error(`Mini-jeu inconnu côté client : ${gameId}`);
-      scene = module.createScene(setup);
+      scene = module.createScene(setup, { players });
       stage.world.add(scene.group);
       stage.setViewpoints(scene.viewpoints ?? null);
 
@@ -212,7 +219,7 @@ export function createGameManager(stage, { readLook }) {
         });
       }
 
-      view = module.createView?.({ setup, selfId, effects, readLook }) ?? null;
+      view = module.createView?.({ setup, selfId, effects, readLook, players }) ?? null;
       if (view) {
         stage.world.add(view.group);
         stage.setViewDriver(view.driveCamera);
@@ -240,6 +247,7 @@ export function createGameManager(stage, { readLook }) {
     handleEvent(event) {
       const fighter = fighters.get(event.playerId);
       view?.handleEvent(event, fighter);
+      scene?.handleEvent?.(event);
       if (!fighter) return;
       const { position } = fighter.avatar.root;
       if (event.type === 'push') {
@@ -282,7 +290,7 @@ export function createGameManager(stage, { readLook }) {
         if (!target) continue;
         moveFighter(playerId, fighter, from.players.get(playerId) ?? target, target, alpha, delta);
       }
-      view?.update(delta, shown, fighters);
+      view?.update(delta, shown, fighters, frame);
     },
 
     unload,

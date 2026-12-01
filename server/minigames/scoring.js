@@ -22,11 +22,15 @@ function withPoints(ranked) {
   return ranked.map((entry) => ({ ...entry, points: POINTS_BY_RANK[entry.rank - 1] ?? 0 }));
 }
 
-// Classement d'une manche : durée de survie, puis nombre d'éliminations causées.
+// Classement d'une manche : durée de survie, puis note de survivant propre au mini-jeu
+// (survivorScore, 0 sans elle), puis nombre d'éliminations causées.
 export function rankRound(participants) {
   const ranked = assignRanks(
     participants,
-    (a, b) => survivalValue(b) - survivalValue(a) || b.kills - a.kills,
+    (a, b) =>
+      survivalValue(b) - survivalValue(a) ||
+      (b.survivorScore ?? 0) - (a.survivorScore ?? 0) ||
+      b.kills - a.kills,
   );
   return withPoints(ranked);
 }
