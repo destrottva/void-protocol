@@ -833,6 +833,10 @@ button.emote {
   --accent: #ff6b81;
 }
 
+.settings .game-card.orbital-bombardment {
+  --accent: var(--amber);
+}
+
 .game-card > .icon {
   width: 2.1rem;
   height: 2.1rem;
@@ -1171,6 +1175,7 @@ tr.self {
 .lock-hint,
 .objective,
 .vitals,
+.duel,
 .killfeed li,
 .toast,
 .debug {
@@ -1363,7 +1368,66 @@ tr.self {
   background: radial-gradient(circle, var(--danger) 0 2px, transparent 3px);
 }
 
-/* Fuyard touché : l'écran rougit. */
+/* Duel orbital : quatre traits autour du point de visée, écartés par la charge. */
+.crosshair.orbital {
+  --reticle: #fff;
+  --gap: calc(0.55rem + var(--spread, 0) * 1.9rem);
+  width: calc(var(--gap) * 2 + 1.2rem);
+  height: calc(var(--gap) * 2 + 1.2rem);
+  background: radial-gradient(circle, var(--reticle) 0 2px, transparent 3px);
+  box-shadow: none;
+  filter: drop-shadow(0 0 3px #000);
+  transition: width 0.06s linear, height 0.06s linear;
+}
+
+.crosshair.orbital::before,
+.crosshair.orbital::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.crosshair.orbital::before {
+  background:
+    linear-gradient(var(--reticle) 0 0) left center / 0.6rem 2px no-repeat,
+    linear-gradient(var(--reticle) 0 0) right center / 0.6rem 2px no-repeat;
+}
+
+.crosshair.orbital::after {
+  background:
+    linear-gradient(var(--reticle) 0 0) center top / 2px 0.6rem no-repeat,
+    linear-gradient(var(--reticle) 0 0) center bottom / 2px 0.6rem no-repeat;
+}
+
+/* Charge complète : le Super Tir est prêt. */
+.crosshair.orbital.full {
+  --reticle: var(--amber);
+  animation: reticle 0.35s ease-in-out infinite;
+}
+
+@keyframes reticle {
+  50% {
+    transform: translate(-50%, -50%) scale(1.22);
+  }
+}
+
+/* Parade parfaite : un éclair cyan. */
+.parry-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(111, 244, 255, 0.16) 25%,
+    rgba(70, 230, 255, 0.72) 100%
+  );
+  opacity: 0;
+}
+
+.parry-flash.flash {
+  animation: damage 0.55s ease-out;
+}
+
+/* Joueur touché : l'écran rougit. */
 .damage {
   position: absolute;
   inset: 0;
@@ -1594,6 +1658,116 @@ kbd {
 
 .endurance.low #hud-stamina {
   background: linear-gradient(90deg, var(--danger), var(--amber));
+}
+
+/* Duel orbital : points de vie et orbes en main. */
+.duel {
+  position: absolute;
+  bottom: 1rem;
+  left: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: 18rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--glass-hud);
+}
+
+.duel.critical {
+  border-color: var(--danger);
+}
+
+.duel-health {
+  --health: var(--cyan);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.duel.critical .duel-health {
+  --health: var(--danger);
+}
+
+.duel-health span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+#duel-hp {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0.35rem;
+  list-style: none;
+}
+
+#duel-hp li {
+  height: 0.8rem;
+  border: 1px solid var(--health);
+  border-radius: 4px;
+  background: var(--health);
+  box-shadow: 0 0 8px var(--health);
+}
+
+#duel-hp li.empty {
+  background: transparent;
+  box-shadow: none;
+  opacity: 0.35;
+}
+
+.duel.invulnerable #duel-hp {
+  animation: breathe 0.5s ease-in-out infinite;
+}
+
+.orb-slot {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.orb-slot i {
+  flex: none;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 35% 35%,
+    #fff,
+    var(--orb) 45%,
+    color-mix(in srgb, var(--orb) 25%, transparent) 75%
+  );
+  box-shadow: 0 0 14px var(--orb);
+}
+
+.orb-slot div {
+  display: flex;
+  flex-direction: column;
+}
+
+.orb-slot strong {
+  color: var(--orb);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.orb-slot small {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+/* Orbe absente de la main : seul son emplacement reste. */
+.orb-slot.missing i {
+  border: 2px dashed var(--muted);
+  background: transparent;
+  box-shadow: none;
+}
+
+.orb-slot.missing strong {
+  color: var(--muted);
 }
 
 .hud-bottom {

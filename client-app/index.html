@@ -153,6 +153,7 @@
       <div id="hud-blind" class="blind" hidden></div>
       <div id="hud-zoom" class="vignette" hidden></div>
       <div id="hud-damage" class="damage" aria-hidden="true"></div>
+      <div id="hud-parry" class="parry-flash" aria-hidden="true"></div>
       <div id="hud-crosshair" class="crosshair" hidden></div>
       <div id="hud-hitmarker" class="hitmarker" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div class="hud-top">
@@ -198,6 +199,26 @@
         <div id="hud-endurance" class="endurance">
           <span>Endurance <kbd>Maj</kbd></span>
           <div class="progress"><div id="hud-stamina"></div></div>
+        </div>
+      </div>
+      <div id="hud-duel" class="duel" hidden>
+        <div class="duel-health">
+          <span>Intégrité</span>
+          <ol id="duel-hp" aria-label="Points de vie"></ol>
+        </div>
+        <div id="duel-captured" class="orb-slot" hidden>
+          <i aria-hidden="true"></i>
+          <div>
+            <strong>Orbe capturée</strong>
+            <small id="duel-captured-status"></small>
+          </div>
+        </div>
+        <div id="duel-own" class="orb-slot">
+          <i aria-hidden="true"></i>
+          <div>
+            <strong>Votre orbe</strong>
+            <small id="duel-own-status"></small>
+          </div>
         </div>
       </div>
       <div class="hud-bottom">

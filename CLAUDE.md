@@ -29,6 +29,10 @@ server/                      Serveur de jeu
     HangarMap.js             Carte du hangar : zones, obstacles, poste de tir, sas
     HangarEscapeBot.js       Pilotes des bots du hangar : Fuyard et Chasseur
     HangarPaths.js           Grille de déplacement des bots du hangar : visibilité et chemins
+    OrbitalBombardment.js    Mini-jeu « Bombardement Orbital » : duel, orbes et boucliers
+    OrbitalArena.js          Géométrie de l'arène : plateformes, murets, repères
+    OrbitalBallistics.js     Trajectoire des orbes, contacts et visée
+    OrbitalBombardmentBot.js  Pilote des bots de « Bombardement Orbital »
     shared/
       avatarPhysics.js       Physique des avatars sur plateforme (vue plongeante)
       boxPhysics.js          Physique parmi des obstacles, accroupissement, lancer de rayon
@@ -70,6 +74,9 @@ client-app/                  Application de bureau
     HangarTextures.js        Textures du hangar dessinées sur des canvas
     HangarLights.js          Éclairage du hangar : faisceaux, balises du sas, poussière
     HangarView.js            Vue subjective du hangar : caméra, lasers, tirs, HUD
+    OrbitalBombardment.js    Décor de « Bombardement Orbital » : plateformes, murets, vide
+    OrbitalOrbs.js           Orbes en vol et en main, boucliers, barres de vie
+    OrbitalView.js           Vue subjective de « Bombardement Orbital » : caméra, effets, HUD
 ```
 
 Les dossiers `node_modules/` et `client-app/dist/` (installateur généré) ne sont pas
@@ -305,7 +312,7 @@ message refusé est remis dans le champ de saisie.
 - Réglages du salon, modifiés par l'Admin :
   - **Mode Tournoi (Aléatoire)** (par défaut) : **2 à 6 mini-jeux** (3 par défaut), tirés au
     hasard. Chacun sort une fois avant qu'aucun ne revienne, et aucun n'est joué deux fois de
-    suite. Avec deux mini-jeux, ils alternent et seul le premier est tiré.
+    suite.
   - **Sélection sur-mesure** : une carte cliquable par mini-jeu, toutes actives au départ.
     Chaque mini-jeu retenu est joué **une fois**, dans l'ordre du registre. Sans aucune carte
     active, « Lancer la partie » est grisé et le serveur refuse le lancement (« Sélectionnez
@@ -317,8 +324,8 @@ message refusé est remis dans le champ de saisie.
   `server/minigames/GameManager.js`) ; un nouveau lancement refait le tirage. Les réglages
   sont conservés après le retour au lobby.
 - Une partie longue (6 mini-jeux de 3 manches) peut dépasser une heure.
-- Ordre du registre (`MINI_GAMES`) : « Protocoles Holographiques » puis « Traversée sous
-  Haute Surveillance ».
+- Ordre du registre (`MINI_GAMES`) : « Protocoles Holographiques », « Traversée sous Haute
+  Surveillance », puis « Bombardement Orbital ».
 - Déroulement de chaque manche : écran des règles (10 s au plus) → compte à rebours
   `3, 2, 1, GO` → manche → tableau des scores (5 s). L'écran des règles précède **chaque**
   manche. Après la dernière manche du dernier mini-jeu : podium final. Les mini-jeux à
@@ -390,6 +397,9 @@ Deux modules les appliquent, dans `server/minigames/shared/` :
 | `avatarPhysics.js` | Plateforme en vue plongeante | rayon 0,55, hauteur 1,8 ; 8 unités par seconde | Poussée ; un joueur en train de tomber dans le vide ne gêne plus personne |
 | `boxPhysics.js` | Obstacles (boîtes alignées sur les axes) | rayon 0,5, hauteur 1,9, ou 1,1 accroupi ; vitesse fixée par le mini-jeu | Contre le décor, l'avatar occupe un carré de 1 de côté ; se relever exige de la place au-dessus de la tête ; lancer de rayon pour les tirs |
 
+Dans « Bombardement Orbital », chaque joueur est seul sur sa plateforme : les avatars ne se
+rencontrent jamais.
+
 ### Classements et points
 
 - Barème fixe, attribué selon la position à la fin de chaque manche (mini-jeu à rotations :
@@ -401,7 +411,8 @@ Deux modules les appliquent, dans `server/minigames/shared/` :
 
 - Avec moins de 8 joueurs, seules les premières positions du barème sont attribuées.
 - Classement d'une manche : les survivants devant les éliminés, puis l'élimination la plus
-  tardive.
+  tardive. Un mini-jeu peut départager ses survivants par une note qui lui est propre
+  (`getSurvivorScore` ; « Bombardement Orbital » : les points de vie restants).
 - **Égalité dans une manche** : le joueur qui a causé le plus d'éliminations pendant la
   manche passe devant. Si l'égalité persiste, les joueurs sont **ex æquo** (places 1, 1, 3)
   et reçoivent les points de leur place.
@@ -437,6 +448,7 @@ puis documenté ici.
 |-------------|-----|----------------|---------------|-----------------------|
 | `holographic-protocols` | Protocoles Holographiques | `server/minigames/HolographicProtocols.js` | `client-app/minigames/HolographicProtocols.js` | Rester le dernier en vie |
 | `hangar-escape` | Traversée sous Haute Surveillance | `server/minigames/HangarEscape.js` (+ `HangarMap.js`) | `client-app/minigames/HangarEscape.js` (+ `HangarTextures.js`, `HangarLights.js`, `HangarView.js`) | Meilleure performance cumulée sur toutes les rotations |
+| `orbital-bombardment` | Bombardement Orbital | `server/minigames/OrbitalBombardment.js` (+ `OrbitalArena.js`, `OrbitalBallistics.js`) | `client-app/minigames/OrbitalBombardment.js` (+ `OrbitalOrbs.js`, `OrbitalView.js`) | Rester le dernier en vie ; à la fin du temps, le plus de points de vie |
 
 ### Contrat d'un mini-jeu
 
@@ -444,7 +456,8 @@ puis documenté ici.
 `create` renvoie une manche exposant `getSetup()`, `setInput(playerId, input, live)`,
 `removePlayer(playerId)`, `step(dt, { live, timeMs })` →
 `{ events, eliminations: [{ playerId, by, cause }] }` et `getState()`.
-`cause` vaut `fall`, `shot` ou `headshot` (le gestionnaire central ajoute `disconnect`).
+`cause` vaut `fall`, `shot`, `headshot` ou `orb` (le gestionnaire central ajoute
+`disconnect`).
 Enregistrement : liste `MINI_GAMES` de `server/minigames/GameManager.js`.
 
 Compléments facultatifs du module :
@@ -461,9 +474,10 @@ Compléments facultatifs du module :
 Compléments facultatifs de la manche : `removePlayer` renvoie `false` quand le départ ne
 vaut pas élimination ; `isOver()` remplace la condition de fin par défaut ; `getReport()`
 fournit le bilan transmis à `recordRound` ; `getGameState()` donne l'état propre au
-mini-jeu, envoyé dans `game:state.game` ; `debug(action)` exécute une action du mode
-développeur (`false` si refusée). Les joueurs de `getState()` peuvent porter des champs en
-plus.
+mini-jeu, envoyé dans `game:state.game` ; `getSurvivorScore(playerId)` départage les
+survivants d'une manche classique avant les éliminations causées (le plus haut devant) ;
+`debug(action)` exécute une action du mode développeur (`false` si refusée). Les joueurs de
+`getState()` peuvent porter des champs en plus.
 
 **Pilote des bots** (facultatif) : un module `<MiniJeu>Bot.js` par mini-jeu, exportant
 `createPilot({ playerId, setup, shared, random? })` → `{ think(state, dt) }`, qui renvoie une
@@ -472,26 +486,34 @@ entrée de `game:input`. Le gestionnaire central crée un pilote par bot et par 
 l'état diffusé aux joueurs. Un pilote ne lit que cet état et `setup`. Enregistrement : table
 `BOT_PILOTS` de `server/minigames/GameManager.js`.
 
-**Client** : `{ id, controlsHint, createScene(setup), createView? }`. `createScene` renvoie
+**Client** : `{ id, controlsHint, createScene(setup, { players }), createView? }`, où
+`players` vaut `[{ id, name, color }]` pour les joueurs de la manche. `createScene` renvoie
 `{ group, update(delta, time, game), isOverGround(x, z) }`, où `game` est l'état propre au
 mini-jeu de l'image affichée (même retard que les avatars), ou `null`. Au besoin :
 `viewpoints` (cadrages de la caméra), `setPrep(prep)`, `hud(game)` →
-`{ shape, color, label, text, seconds }` ou `null` (objectif du HUD), `setDebug(enabled)` et
-`dispose()` (libère les ressources non attachées à la scène). Facultatifs sur le module :
+`{ shape, color, label, text, seconds }` ou `null` (objectif du HUD), `handleEvent(event)`
+(effets du décor), `setDebug(enabled)` et `dispose()` (libère les ressources non attachées à
+la scène). Facultatifs sur le module :
 `pushStyle: 'electric'` (éclairs et onde au sol à la poussée) et
 `hitbox: { radius, height, crouchedHeight? }` (cylindre affiché en mode debug).
 Enregistrement : table `MINI_GAMES` de `client-app/minigames/GameManager.js`.
 
-`createView({ setup, selfId, effects, readLook })` est réservé aux mini-jeux en vue
+`createView({ setup, selfId, effects, readLook, players })` est réservé aux mini-jeux en vue
 subjective. Il renvoie `{ group, role, controls, blindDuringPrep, controlsHint,
-pushState(state), update(delta, shown, fighters), driveCamera(camera, delta),
-handleEvent(event, fighter), isFollowable(player), describeHud(state, prep) }`. `controls`
-vaut `{ mouseAction, keyAction, canZoom, zoomSensitivity }` : ce qui déclenche `action`
-(clic gauche, touche `E`), le droit de zoomer et la sensibilité en zoom. `describeHud`
-renvoie `{ counter, statusOf(player), action, role, spectatorTitle, immersed, crosshair,
-zoomed, briefing, vitals? }`, avec `action` = `{ label, cooldown }` ou `null`, `role` =
-`{ id, title }` ou `null`, `briefing` = `{ role, title, mission, blind }` ou `null`, et
-`vitals` = `{ hp, maxHp, stamina, sprinting, boosted }` ou `null`.
+pushState(state), update(delta, shown, fighters, frame), driveCamera(camera, delta),
+handleEvent(event, fighter), isFollowable(player), describeHud(state, prep) }`, où `frame`
+(`{ from, to, alpha, time }`) donne les deux états qui encadrent l'image affichée. Un
+accesseur facultatif `charge` (0 à 1) pilote le son de charge. `controls` vaut
+`{ mouseAction, keyAction, canZoom, zoomSensitivity, shield? }` : ce qui déclenche `action`
+(clic gauche, touche `E`), le droit de zoomer, la sensibilité en zoom et, avec `shield`, le
+bouclier (clic droit ou `E`). `describeHud` renvoie `{ counter, statusOf(player), action,
+role, spectatorTitle, immersed, crosshair, zoomed, briefing, vitals?, duel? }`, avec
+`action` = `{ label, cooldown }` ou `null`, `role` = `{ id, title }` ou `null`, `briefing` =
+`{ role, title, mission, blind }` ou `null`, `vitals` =
+`{ hp, maxHp, stamina, sprinting, boosted }` ou `null`, et `duel` =
+`{ hp, maxHp, charge, own: { held, color, status }, captured: { name, color } ou null,
+invulnerable }` ou `null`. `crosshair` vaut `orbital` pour le réticule qui s'ouvre avec la
+charge.
 
 ### Protocoles Holographiques
 
@@ -700,6 +722,127 @@ Tout joueur encore dans le salon ayant disputé au moins une rotation est class�
   - deux bots Chasseurs évitent de viser la même cible.
 - Réglage mesuré entre bots : 35 à 41 % de tirs réussis.
 
+### Bombardement Orbital
+
+Balle au prisonnier futuriste en vue subjective, sur des plateformes suspendues au-dessus du
+vide. Manche classique de **120 s**.
+
+**Arène** (`OrbitalArena.js`)
+
+- Autant de plateformes que de participants (de 1 à 8), une par joueur, tirée au sort, en
+  cercle et tournées vers le centre. Rayon du cercle : 14, ou davantage pour que les centres
+  de deux voisines restent à 16 l'un de l'autre (environ 21 à 8 joueurs).
+- Plateforme de 8 de large, 6 de profondeur, 0,6 d'épaisseur. Des parois invisibles
+  retiennent le centre du joueur à 0,5 du bord : on ne tombe pas.
+- Deux murets d'énergie par plateforme (1,8 de large, 1,1 de haut, 0,35 d'épaisseur), côté
+  centre, à 2,3 de part et d'autre de l'axe. Un muret encaisse **2 impacts** puis éclate ; un
+  Super Tir en compte 2. Il arrête aussi les orbes de son propriétaire, qui l'abîment.
+
+**Commandes**
+
+- Cliquer capture la souris (ce clic ne déclenche aucune action), `Échap` la libère.
+  `ZQSD` ou flèches pour bouger (6,5 unités par seconde), `Espace` pour sauter. Ni sprint ni
+  accroupissement.
+- Clic gauche **maintenu** : charge ; relâché : tir. Clic droit ou `E` : bouclier.
+- Avant le « GO », seuls le déplacement et le regard sont pris en compte.
+
+**Lancer**
+
+- Un clic bref lance droit, avec une légère gravité. La charge dure jusqu'à **1,2 s** : la
+  vitesse passe de 26 à 36 unités par seconde, et la charge complète déclenche le **Super
+  Tir** (52).
+- 0,35 s au moins séparent deux tirs ; un tir demandé plus tôt, ou pendant le bouclier,
+  attend.
+- La charge est abandonnée sans tir si la souris n'est plus capturée, si la fenêtre perd la
+  main ou si le bouclier s'active.
+
+**Orbes**
+
+- Chaque joueur possède **une seule orbe**, à sa couleur. Elle disparaît au premier contact
+  (adversaire, bouclier, décor) ou se perd dans le vide (sous la hauteur -10, loin du cercle,
+  ou après 4 s de vol), puis revient dans la main de son propriétaire **2 s** plus tard.
+  Aucune orbe ne se ramasse.
+- Une orbe ne touche jamais son lanceur, traverse un joueur invulnérable et ne heurte pas les
+  autres orbes.
+
+**Bouclier déflecteur**
+
+- Actif **0,6 s**, recharge de **3 s** comptée depuis l'activation. Il protège 60° de part et
+  d'autre du regard.
+- Parade simple : l'orbe est renvoyée dans le vide, sans plus pouvoir blesser.
+- **Parade parfaite** (dans les 0,25 premières secondes) : l'orbe est capturée dans l'autre
+  main, avec un son métallique et un éclair cyan.
+- L'orbe capturée part **avant** celle de l'intercepteur, qui en tient donc 2 au plus. Une
+  seule capture à la fois : une seconde parade parfaite renvoie simplement l'orbe.
+- Son propriétaire reste sans orbe tant qu'elle n'a pas été lancée : elle lui revient 2 s
+  après son contact. Elle peut toucher tout le monde sauf son lanceur, propriétaire compris ;
+  l'élimination est créditée au lanceur. Un propriétaire qui pare parfaitement sa propre orbe
+  la récupère aussitôt.
+- Gardée **8 s**, une orbe capturée part d'elle-même dans l'axe du regard (après le
+  bouclier).
+
+**Points de vie**
+
+- **3 points de vie** : -1 par coup, -2 par Super Tir. HUD du joueur, et 3 barres lumineuses
+  au-dessus des adversaires.
+- Chaque coup reçu donne **1,5 s d'invulnérabilité** (l'avatar clignote). Le joueur touché
+  voit un flash rouge ; le lanceur reçoit un repère d'impact (rouge pour un Super Tir).
+
+**Compensation du retard** (bouclier uniquement)
+
+- La fenêtre de parade commence à la date `viewTime` affichée chez le joueur, en remontant de
+  250 ms au plus.
+- Un impact sur un joueur dont le bouclier est prêt reste en suspens le temps de son retard
+  (250 ms au plus) : une parade partie à temps compte encore. Un bot n'a pas de retard.
+- Les tirs partent du lanceur au moment où le serveur reçoit son relâchement.
+
+**Mort subite**
+
+- Avertissement à 57 s (les néons clignotent en rouge). À **60 s**, tous les murets se
+  désintègrent et les plateformes rétrécissent en 3 s jusqu'à **60 %** de leur taille, en
+  ramenant les joueurs vers leur centre.
+
+**Éliminations et déconnexions** (une exclusion compte comme un départ)
+
+- L'orbe d'un éliminé disparaît si elle est en main ou sur le retour. Lancée ou capturée,
+  elle reste dangereuse, ne peut plus être capturée et disparaît après son prochain contact.
+- Les orbes tenues par un éliminé, ou en suspens sur lui, reviennent à leur propriétaire. Une
+  orbe qu'il a lancée garde son vol et lui reste créditée.
+- Un joueur qui se déconnecte est éliminé : son orbe disparaît, et les orbes qu'il tenait ou
+  venait de lancer reviennent à leur propriétaire sans blesser.
+
+**Fin et classement**
+
+- La manche s'arrête quand il reste au plus un survivant, ou après 120 s. Les survivants sont
+  alors départagés par leurs **points de vie**, puis par les éliminations causées, puis ex
+  æquo.
+- Seul (sans bot), il n'y a personne à éliminer : la manche dure 120 s, sauf fin forcée.
+
+**Affichage**
+
+- Vue subjective (champ de 75°) : sa propre orbe en main droite (elle grossit, blanchit et
+  tremble pendant la charge, avec un son montant), l'orbe capturée en main gauche, réticule
+  qui s'ouvre avec la charge. Son propre avatar est masqué.
+- Plateformes métalliques avec néons à la couleur de leur occupant et propulseur ; murets
+  translucides, fissurés au premier impact ; épave de réacteur et débris sous les plateformes,
+  qui ne cachent aucune cible. La plateforme d'un joueur déconnecté s'éteint.
+- Chaque orbe garde la couleur de son propriétaire et sa traînée prend celle du lanceur
+  (plus longue et plus large en Super Tir).
+- Un éliminé passe en spectateur : vue d'ensemble, puis suivi des survivants (clic ou `E`).
+  La caméra plongeante revient pour les autres mini-jeux.
+
+**Bots** (`OrbitalBombardmentBot.js`)
+
+- Ils se déplacent latéralement et en profondeur sans passer devant leurs murets, et sautent
+  de temps en temps.
+- Contre chaque orbe qui les menace, après 0,2 à 0,35 s de réaction, une seule décision :
+  bouclier (45 %, s'il est prêt), esquive par un pas de côté ou un saut (35 %), ou rien. Ils
+  visent la parade parfaite une fois sur quatre.
+- Toutes les 0,8 à 2,2 s, ils visent un adversaire au hasard (de préférence vulnérable), en
+  anticipant son mouvement, avec une petite erreur et en évitant leurs murets ; une fois sur
+  quatre en Super Tir.
+- Réglage mesuré entre bots : 11 à 18 % de tirs réussis.
+
 ## 6. Registre des événements Socket.io
 
 ### Client → serveur
@@ -727,15 +870,19 @@ Pour `room:create`, `room:join` et `room:rejoin`, la réussite renvoie
 | `game:forceEnd` | C → S | aucune | Terminer la manche en cours (Admin) |
 | `debug:login` | C → S | `{ key }` | Activer le mode développeur pour cette connexion. Réponse `{ ok: true, developer: true }` |
 | `game:debug` | C → S | `{ action }` | Action de debug de la manche (mode développeur) : `pause`, `resume`, `nextWave`, `dropNow`, `resetArena` |
-| `game:input` | C → S | `{ x, z, jump, action, sprint?, zoom?, yaw?, pitch?, viewTime? }` | Entrées du joueur, sans accusé, envoyées à chaque changement |
+| `game:input` | C → S | `{ x, z, jump, action, sprint?, shield?, cancel?, zoom?, yaw?, pitch?, viewTime? }` | Entrées du joueur, sans accusé, envoyées à chaque changement |
 
 Champs de `game:input` :
 
 - `x`, `z` : entre -1 et 1. En vue plongeante, `z` est positif vers la caméra ; en vue
   subjective, ils sont relatifs au regard (`x` vers la droite, `z` vers l'arrière).
 - `jump`, `action` : booléens. `action` vaut poussée, accroupissement ou tir selon le
-  mini-jeu et le rôle.
+  mini-jeu et le rôle ; dans `orbital-bombardment`, la maintenir charge et la relâcher lance.
 - `sprint` : booléen (`Maj` maintenue), faux par défaut.
+- `shield`, `cancel` : booléens, faux par défaut, envoyés par les vues à bouclier
+  (`orbital-bombardment`). `shield` : clic droit ou `E` maintenu, le bouclier s'activant à
+  l'appui. `cancel` : le clic gauche a été abandonné sans que le joueur le relâche (capture
+  perdue, fenêtre quittée ou coupure) ; la charge est annulée sans tir.
 - Vue subjective seulement : `zoom` (booléen, lunette maintenue), `yaw` et `pitch`
   (radians ; lacet 0 vers la baie, ramené dans [-π, π[ ; tangage positif vers le haut, borné
   à ±1,5), `viewTime` (date de la manche affichée, en millisecondes, absente tant qu'aucun
@@ -769,10 +916,15 @@ toujours 0 pour un Chasseur), `stamina` (0 à 1), `sprinting`, `boosted` (paniqu
 en jeu (éliminé, sauvé ou parti). Champ ajouté par `holographic-protocols` : `stun` (0 à 1,
 fraction d'étourdissement restante).
 
+Champs de joueur ajoutés par `orbital-bombardment` : `pitch`, `hp` (0 à 3), `ownOrb` (sa
+propre orbe est en main), `capturedFrom` (identifiant du propriétaire de l'orbe capturée, ou
+`null`), `charge` (0 à 1), `shield` (fraction restante du bouclier, 0 sans bouclier),
+`invulnerable`. Son champ `cooldown` est la recharge du bouclier.
+
 | `type` | Données en plus | Mini-jeu |
 |--------|-----------------|----------|
 | `jump` | `playerId` | tous |
-| `eliminated` | `playerId`, `by` (peut valoir `null`), `cause` : `fall`, `shot`, `headshot` ou `disconnect` | tous |
+| `eliminated` | `playerId`, `by` (peut valoir `null`), `cause` : `fall`, `shot`, `headshot`, `orb` ou `disconnect` | tous |
 | `push` | `playerId`, `hits` : identifiants touchés | `holographic-protocols` |
 | `shot` | `playerId`, `from: { x, y, z }`, `to: { x, y, z }`, `hit` (identifiant ou `null`), `zone` (`body`, `head` ou `null`), `lethal` (booléen) | `hangar-escape` |
 | `escaped` | `playerId` | `hangar-escape` |
@@ -781,6 +933,15 @@ fraction d'étourdissement restante).
 | `tilesFall` | `tiles` : indices de dalles (0 à 80) | `holographic-protocols` |
 | `tilesRise` | aucune | `holographic-protocols` |
 | `tilesVanish` | `tiles` | `holographic-protocols` |
+| `orbThrow` | `playerId` (lanceur), `orbId`, `power` (0 à 1), `super` | `orbital-bombardment` |
+| `shield` | `playerId` | `orbital-bombardment` |
+| `parry` | `playerId` (qui pare), `by` (lanceur), `orbId`, `perfect`, `captured`, `x`, `y`, `z` | `orbital-bombardment` |
+| `orbHit` | `playerId` (touché), `by`, `damage` (1 ou 2), `hp` (restants), `super` | `orbital-bombardment` |
+| `orbImpact` | `orbId`, `x`, `y`, `z`, `surface` : `platform`, `cover` ou `void` | `orbital-bombardment` |
+| `coverHit` | `index` (muret), `hp` (restants, 0 : détruit) | `orbital-bombardment` |
+| `orbReturn` | `playerId` (propriétaire qui retrouve son orbe après un vol ou une capture) | `orbital-bombardment` |
+| `suddenDeathWarning` | aucune | `orbital-bombardment` |
+| `suddenDeath` | aucune | `orbital-bombardment` |
 
 `game` (propre au mini-jeu) pour `holographic-protocols` :
 `{ wave, stage, stageMs, target, paused, tiles }` où `stage` vaut `idle` (avant la première
@@ -790,6 +951,18 @@ l'indice de la forme cible (-1 avant la première vague), et `tiles` une chaîne
 encore de forme), `v` (dalle tombée qui se désintègre) ou `-` (dalle disparue). Son
 `setup` : `{ grid, pitch, tileHalf, supportHalf, shapes, announceMs, fallMs, riseMs,
 firstWaveMs }`.
+
+`game` pour `orbital-bombardment` : `{ scale, suddenDeathMs, covers, orbs }`, où `scale` est
+la taille des plateformes (1, puis jusqu'à 0,6), `suddenDeathMs` le temps restant avant la
+mort subite (0 ensuite), `covers` les points restants de chaque muret (0 à 2, dans l'ordre de
+`setup.covers`) et `orbs` les seules orbes en vol :
+`[{ id, owner, thrower, x, y, z, vx, vy, vz, super, state }]`. `id` est le numéro de la
+plateforme du propriétaire et `state` vaut `flying`, `pending` (impact en suspens) ou
+`deflected`. Son `setup` : `{ radius, halfWidth, halfDepth, platforms: [{ owner, angle, x,
+z }], covers: [{ platform, x0, x1, y0, y1, z0, z1 }], orb: { radius, gravity }, chargeMs,
+hitPoints, eyeHeight, shield: { radius, height, halfAngle, durationMs, perfectMs },
+suddenDeathMs, shrinkScale }`, les murets étant décrits dans le repère de leur plateforme
+(x vers la droite d'un joueur tourné vers le centre, z vers l'extérieur).
 
 Données de `tournament:phase` :
 

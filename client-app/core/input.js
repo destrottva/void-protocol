@@ -1,5 +1,6 @@
 // Clavier et souris -> intentions envoyées au serveur : { x, z, jump, action, sprint },
-// complétées de { zoom, yaw, pitch, viewTime } en vue subjective.
+// complétées de { zoom, yaw, pitch, viewTime } en vue subjective, puis de { shield, cancel }
+// quand la vue propose un bouclier.
 // Les codes physiques KeyW/A/S/D correspondent à ZQSD sur un clavier AZERTY.
 
 const BINDINGS = {
@@ -44,10 +45,12 @@ export function createInput({
 }) {
   const pressed = new Set();
   let mouseDown = false;
+  // Clic droit maintenu quand il commande le bouclier.
+  let shieldButton = false;
   let enabled = false;
   let lastSent = '';
   // Commandes de la vue subjective, ou null : { mouseAction, keyAction, canZoom, frozen,
-  // zoomSensitivity }.
+  // zoomSensitivity, shield? }.
   let firstPerson = null;
   let firstPersonSignature = 'null';
   const look = { yaw: 0, pitch: 0, zoom: false };
@@ -62,7 +65,8 @@ export function createInput({
     return (firstPerson.keyAction && isDown('action')) || (firstPerson.mouseAction && mouseDown);
   }
 
-  function currentState() {
+  // cancel : l'action maintenue est abandonnée sans que le joueur l'ait relâchée.
+  function currentState(cancel) {
     const state = {
       x: Number(isDown('right')) - Number(isDown('left')),
       z: Number(isDown('down')) - Number(isDown('up')),
@@ -71,12 +75,16 @@ export function createInput({
       sprint: isDown('sprint'),
     };
     if (firstPerson) Object.assign(state, look);
+    if (firstPerson?.shield) {
+      state.shield = shieldButton || isDown('action');
+      state.cancel = cancel;
+    }
     return state;
   }
 
-  function publish() {
+  function publish({ cancel = false } = {}) {
     if (!enabled) return;
-    const state = currentState();
+    const state = currentState(cancel);
     const signature = JSON.stringify(state);
     if (signature === lastSent) return;
     lastSent = signature;
@@ -102,11 +110,18 @@ export function createInput({
     }
   }
 
+  // Boutons relâchés sans geste du joueur : capture perdue, fenêtre quittée ou coupure.
+  function dropButtons() {
+    const cancel = mouseDown;
+    mouseDown = false;
+    shieldButton = false;
+    setZoom(false);
+    publish({ cancel });
+  }
+
   function release() {
     pressed.clear();
-    mouseDown = false;
-    setZoom(false);
-    publish();
+    dropButtons();
   }
 
   function setZoom(value) {
@@ -161,14 +176,23 @@ export function createInput({
     if (event.button === LEFT_BUTTON) {
       mouseDown = true;
       publish();
-    } else if (event.button === RIGHT_BUTTON && firstPerson.canZoom && !firstPerson.frozen) {
+    } else if (event.button === RIGHT_BUTTON && !firstPerson.frozen) {
       // La lunette n'est ouverte que tant que le clic droit est maintenu.
-      setZoom(true);
+      if (firstPerson.canZoom) {
+        setZoom(true);
+      } else if (firstPerson.shield) {
+        shieldButton = true;
+        publish();
+      }
     }
   });
 
   window.addEventListener('mouseup', (event) => {
-    if (event.button === RIGHT_BUTTON) setZoom(false);
+    if (event.button === RIGHT_BUTTON) {
+      setZoom(false);
+      shieldButton = false;
+      publish();
+    }
     if (event.button !== LEFT_BUTTON) return;
     mouseDown = false;
     publish();
@@ -191,11 +215,7 @@ export function createInput({
   });
 
   document.addEventListener('pointerlockchange', () => {
-    if (!isLocked()) {
-      mouseDown = false;
-      setZoom(false);
-      publish();
-    }
+    if (!isLocked()) dropButtons();
     onLockChange();
   });
 

@@ -34,6 +34,10 @@ const GAME_CARDS = Object.freeze({
     icon: 'target',
     tagline: 'Traversez le hangar sous le tir des Chasseurs.',
   },
+  'orbital-bombardment': {
+    icon: 'orb',
+    tagline: 'Lancez et parez des orbes de plasma au-dessus du vide.',
+  },
 });
 
 const plural = (count, word) => `${count} ${word}${count > 1 ? 's' : ''}`;

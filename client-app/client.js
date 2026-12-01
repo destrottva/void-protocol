@@ -159,6 +159,7 @@ function exitRoom({ forget = true } = {}) {
   roster.clear();
   input.setEnabled(false);
   input.setFirstPerson(null);
+  audio.setCharge(0);
   ui.showDebugPanel(false);
   ui.clearCountdown();
   ui.clearRoom();
@@ -274,11 +275,14 @@ function orientView() {
   const self = selfFighter();
   if (!view || !self?.alive) return;
   input.setLook({ yaw: self.ry - Math.PI, pitch: self.pitch });
-  if (phase.phase === 'countdown') audio.play(view.role === 'sniper' ? 'hunter' : 'fugitive');
+  if (phase.phase === 'countdown' && view.role) {
+    audio.play(view.role === 'sniper' ? 'hunter' : 'fugitive');
+  }
 }
 
 // keepPointer : la souris reste capturée jusqu'à la rotation suivante.
 function leaveRound({ keepPointer = false } = {}) {
+  audio.setCharge(0);
   ui.showDebugPanel(false);
   input.setEnabled(false);
   if (!keepPointer) input.setFirstPerson(null);
@@ -372,6 +376,25 @@ function reportShot({ playerId, hit, zone, lethal }) {
   }
 }
 
+// Une parade : choc métallique, et éclair cyan pour la parade parfaite du joueur local.
+function reportParry({ playerId, perfect }) {
+  const isSelf = playerId === session.playerId;
+  audio.play(perfect ? 'perfectParry' : 'parry', isSelf ? 1 : 0.5);
+  if (perfect && isSelf) ui.flashParry();
+}
+
+// Une orbe qui touche : confirmation chez le lanceur (rouge pour un Super Tir), éclair
+// rouge chez la cible.
+function reportOrbHit({ playerId, by, super: superShot }) {
+  const selfId = session.playerId;
+  if (by === selfId) {
+    ui.hitmarker(superShot ? 'head' : 'body');
+    audio.play('hitmarker');
+  }
+  audio.play('orbHit', playerId === selfId ? 1 : 0.5);
+  if (playerId === selfId) ui.flashDamage();
+}
+
 network.onConnect(() => {
   ui.setConnected(true);
   if (developerKey) loginDeveloper(developerKey);
@@ -381,6 +404,7 @@ network.onConnect(() => {
 network.onDisconnect((reason) => {
   ui.setConnected(false);
   input.release();
+  audio.setCharge(0);
   // Socket.io ne se reconnecte pas seul quand la coupure vient du serveur.
   if (reason === 'io server disconnect') network.reconnect();
 });
@@ -423,6 +447,7 @@ network.on('game:state', (state) => {
   const cooldownBefore = selfFighter()?.cooldown ?? 0;
   gameState = state;
   gameManager.pushState(state);
+  audio.setCharge(gameManager.view?.charge ?? 0);
   refreshHud();
   const reloaded = cooldownBefore > 0 && selfFighter()?.cooldown === 0;
   if (reloaded && gameManager.view?.role === 'sniper') audio.play('reload');
@@ -460,6 +485,34 @@ network.on('game:event', (event) => {
     case 'tilesRise':
     case 'tilesVanish':
       audio.play(event.type);
+      break;
+    case 'orbThrow':
+      audio.play(event.super ? 'superThrow' : 'orbThrow', isSelf ? 1 : 0.45);
+      break;
+    case 'shield':
+      audio.play('shield', isSelf ? 1 : 0.4);
+      break;
+    case 'parry':
+      reportParry(event);
+      break;
+    case 'orbHit':
+      reportOrbHit(event);
+      break;
+    case 'orbImpact':
+      // Une orbe perdue dans le vide ne heurte rien.
+      if (event.surface !== 'void') audio.play('orbImpact', 0.35);
+      break;
+    case 'coverHit':
+      audio.play(event.hp > 0 ? 'coverHit' : 'coverBreak', 0.6);
+      break;
+    case 'orbReturn':
+      if (isSelf) audio.play('orbReturn');
+      break;
+    case 'suddenDeathWarning':
+      audio.play('suddenWarning');
+      break;
+    case 'suddenDeath':
+      audio.play('suddenDeath');
       break;
     default:
       console.warn('Événement inconnu :', event.type);

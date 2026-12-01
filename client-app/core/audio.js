@@ -10,6 +10,8 @@ export function createAudio() {
   let master = null;
   let noiseBuffer = null;
   let muted = loadValue(MUTE_KEY) === true;
+  // Son de charge en cours, ou null : le seul son continu, que l'on peut arrêter.
+  let charge = null;
 
   function ensureContext() {
     if (!context) {
@@ -59,6 +61,57 @@ export function createAudio() {
     filter.connect(envelope(start, duration, volume));
     source.start(start);
     source.stop(start + duration + 0.02);
+  }
+
+  // Charge d'un tir : deux notes qui montent et un grésillement qui s'accélère.
+  function startCharge() {
+    const gain = context.createGain();
+    gain.gain.value = 0.0001;
+    gain.connect(master);
+    const voices = [
+      { type: 'sawtooth', ratio: 1 },
+      { type: 'triangle', ratio: 2.01 },
+    ].map(({ type, ratio }) => {
+      const oscillator = context.createOscillator();
+      oscillator.type = type;
+      oscillator.frequency.value = 110 * ratio;
+      oscillator.connect(gain);
+      oscillator.start();
+      return { oscillator, ratio };
+    });
+    const tremolo = context.createOscillator();
+    tremolo.frequency.value = 8;
+    const depth = context.createGain();
+    depth.gain.value = 0;
+    tremolo.connect(depth);
+    depth.connect(gain.gain);
+    tremolo.start();
+    return { gain, voices, tremolo, depth };
+  }
+
+  // level : de 0 à 1.
+  function tuneCharge({ voices, gain, tremolo, depth }, level) {
+    const now = context.currentTime;
+    for (const { oscillator, ratio } of voices) {
+      oscillator.frequency.setTargetAtTime((110 + 520 * level) * ratio, now, 0.04);
+    }
+    const volume = 0.05 + 0.15 * level;
+    gain.gain.setTargetAtTime(volume, now, 0.04);
+    tremolo.frequency.setTargetAtTime(8 + 22 * level, now, 0.04);
+    depth.gain.setTargetAtTime(volume * 0.5 * level, now, 0.04);
+  }
+
+  function stopCharge() {
+    if (!charge) return;
+    const { gain, voices, tremolo, depth } = charge;
+    const now = context.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    depth.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0, now, 0.02);
+    depth.gain.setTargetAtTime(0, now, 0.02);
+    for (const { oscillator } of voices) oscillator.stop(now + 0.12);
+    tremolo.stop(now + 0.12);
+    charge = null;
   }
 
   const sounds = {
@@ -154,6 +207,64 @@ export function createAudio() {
       tone({ from: 90, to: 880, duration: 0.12, type: 'sawtooth', volume: 0.35 * v });
       tone({ from: 880, to: 70, duration: 0.2, type: 'square', volume: 0.25 * v, delay: 0.1 });
     },
+    // Bombardement Orbital.
+    orbThrow: (v) => {
+      tone({ from: 720, to: 180, duration: 0.24, type: 'triangle', volume: 0.4 * v });
+      noise({ from: 2600, to: 500, duration: 0.2, volume: 0.35 * v });
+    },
+    superThrow: (v) => {
+      tone({ from: 1500, to: 70, duration: 0.55, type: 'sawtooth', volume: 0.34 * v });
+      tone({ from: 190, to: 45, duration: 0.5, type: 'square', volume: 0.3 * v });
+      noise({ from: 6000, to: 300, duration: 0.45, volume: 0.6 * v });
+    },
+    orbImpact: (v) => {
+      tone({ from: 300, to: 70, duration: 0.18, type: 'triangle', volume: 0.4 * v });
+      noise({ from: 1800, to: 250, duration: 0.2, volume: 0.45 * v });
+    },
+    orbHit: (v) => {
+      tone({ from: 420, to: 55, duration: 0.34, type: 'square', volume: 0.35 * v });
+      noise({ from: 3200, to: 200, duration: 0.3, volume: 0.65 * v });
+    },
+    shield: (v) => {
+      tone({ from: 240, to: 720, duration: 0.2, type: 'sine', volume: 0.4 * v });
+      noise({ from: 900, to: 3200, duration: 0.18, volume: 0.2 * v });
+    },
+    parry: (v) => {
+      tone({ from: 880, to: 330, duration: 0.2, type: 'square', volume: 0.25 * v });
+      noise({ from: 4200, to: 1100, duration: 0.16, volume: 0.5 * v });
+    },
+    // Parade parfaite : coup de cloche métallique aux harmoniques dissonantes.
+    perfectParry: (v) => {
+      noise({ from: 7000, to: 2600, duration: 0.07, volume: 0.6 * v });
+      [1046, 1567, 2489, 3322].forEach((frequency, index) => {
+        tone({ from: frequency, to: frequency * 0.995, duration: 0.75 - index * 0.12, type: 'sine', volume: (0.38 - index * 0.06) * v });
+      });
+    },
+    coverHit: (v) => {
+      noise({ from: 3000, to: 1200, duration: 0.14, volume: 0.45 * v });
+      tone({ from: 520, to: 260, duration: 0.14, type: 'square', volume: 0.18 * v });
+    },
+    coverBreak: (v) => {
+      noise({ from: 5200, to: 180, duration: 0.5, volume: 0.7 * v });
+      [660, 440, 262].forEach((frequency, index) => {
+        tone({ from: frequency, to: frequency * 0.5, duration: 0.22, type: 'sawtooth', volume: 0.2 * v, delay: index * 0.06 });
+      });
+    },
+    orbReturn: (v) => {
+      tone({ from: 330, to: 990, duration: 0.16, type: 'sine', volume: 0.35 * v });
+      tone({ from: 1320, duration: 0.14, type: 'triangle', volume: 0.22 * v, delay: 0.13 });
+    },
+    // Mort subite : sirène d'alerte, puis déflagration au déclenchement.
+    suddenWarning: (v) => {
+      for (let i = 0; i < 3; i += 1) {
+        tone({ from: 520, to: 880, duration: 0.45, type: 'sawtooth', volume: 0.3 * v, delay: i * 0.55 });
+      }
+    },
+    suddenDeath: (v) => {
+      tone({ from: 160, to: 32, duration: 1.4, type: 'sawtooth', volume: 0.5 * v });
+      noise({ from: 2600, to: 60, duration: 1.3, volume: 0.75 * v });
+      tone({ from: 880, to: 440, duration: 0.6, type: 'square', volume: 0.22 * v });
+    },
     roundWin: (v) => {
       [523, 659, 784].forEach((frequency, index) => {
         tone({ from: frequency, duration: 0.2, type: 'triangle', volume: 0.5 * v, delay: index * 0.1 });
@@ -174,6 +285,16 @@ export function createAudio() {
       if (muted) return;
       ensureContext();
       sounds[name](volume);
+    },
+    // Son de charge continu : level de 0 (arrêt) à 1.
+    setCharge(level) {
+      if (muted || level <= 0) {
+        stopCharge();
+        return;
+      }
+      ensureContext();
+      charge ??= startCharge();
+      tuneCharge(charge, Math.min(level, 1));
     },
     isMuted: () => muted,
     toggleMuted() {

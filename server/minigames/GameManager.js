@@ -7,8 +7,8 @@
 //   getSetup(), setInput(playerId, input, live), removePlayer(playerId),
 //   step(dt, { live, timeMs }) -> { events, eliminations: [{ playerId, by, cause }] },
 //   getState()
-// cause précise comment un joueur est éliminé (killfeed) : 'fall', 'shot' ou 'headshot'.
-// Le gestionnaire ajoute 'disconnect' pour un départ en pleine manche.
+// cause précise comment un joueur est éliminé (killfeed) : 'fall', 'shot', 'headshot' ou
+// 'orb'. Le gestionnaire ajoute 'disconnect' pour un départ en pleine manche.
 //
 // Compléments facultatifs du module :
 //   prepMs : préparation à la place du simple compte à rebours. La simulation tourne déjà
@@ -27,6 +27,8 @@
 //   isOver() : la manche décide elle-même de sa fin avant le temps limite.
 //   getReport() : bilan transmis à la série.
 //   getGameState() : état propre au mini-jeu, ajouté à game:state sous la clé `game`.
+//   getSurvivorScore(playerId) : départage les survivants d'une manche classique avant les
+//     éliminations causées (le plus haut devant).
 //   debug(action) : actions réservées au mode développeur.
 //
 // Pilote des bots, facultatif : un module par mini-jeu exportant
@@ -39,16 +41,19 @@ import hangarEscape from './HangarEscape.js';
 import { createPilot as createHangarPilot } from './HangarEscapeBot.js';
 import HolographicProtocols from './HolographicProtocols.js';
 import { createPilot as createHolographicPilot } from './HolographicProtocolsBot.js';
+import orbitalBombardment from './OrbitalBombardment.js';
+import { createPilot as createOrbitalPilot } from './OrbitalBombardmentBot.js';
 import { rankPerformances, rankRound, rankStandings } from './scoring.js';
 
 // Registre des mini-jeux : l'ordre de cette liste est celui du lobby et d'une sélection
 // personnalisée.
-export const MINI_GAMES = Object.freeze([HolographicProtocols, hangarEscape]);
+export const MINI_GAMES = Object.freeze([HolographicProtocols, hangarEscape, orbitalBombardment]);
 
 // Pilotes des bots. Sans pilote, les bots d'un mini-jeu restent immobiles.
 const BOT_PILOTS = new Map([
   [HolographicProtocols.id, createHolographicPilot],
   [hangarEscape.id, createHangarPilot],
+  [orbitalBombardment.id, createOrbitalPilot],
 ]);
 
 const MAX_STEPS_PER_FRAME = 5;
@@ -516,8 +521,7 @@ export class Tournament {
     }
 
     // Une manche arrêtée avant son départ n'a pas été jouée : ni place ni point.
-    const ranked =
-      this.#phase === 'playing' ? rankRound([...this.#participants.values()]) : [];
+    const ranked = this.#phase === 'playing' ? rankRound(this.#roundEntries()) : [];
     this.#addToTotals(ranked);
     const rankedIds = new Set(ranked.map((entry) => entry.id));
 
@@ -546,6 +550,16 @@ export class Tournament {
       ],
       false,
     );
+  }
+
+  // Participants à classer, avec la note qui départage les survivants quand la manche en
+  // fournit une.
+  #roundEntries() {
+    return [...this.#participants.values()].map((entry) => ({
+      ...entry,
+      survivorScore:
+        entry.eliminatedTick === null ? (this.#round.getSurvivorScore?.(entry.id) ?? 0) : 0,
+    }));
   }
 
   // Tableau d'une série propre : provisoire entre deux manches, puis classement du
