@@ -84,14 +84,15 @@ export function createOrbitalView({ setup, selfId, effects, readLook, players })
   // Centre d'un muret dans le repère de l'arène.
   function coverPosition(cover) {
     const platform = setup.platforms[cover.platform];
+    const radius = latestGame?.radius ?? setup.radius;
     const x = (cover.x0 + cover.x1) / 2;
     const z = (cover.z0 + cover.z1) / 2;
     const cos = Math.cos(platform.angle);
     const sin = Math.sin(platform.angle);
     return new THREE.Vector3(
-      platform.x + x * cos + z * sin,
+      Math.sin(platform.angle) * radius + x * cos + z * sin,
       (cover.y0 + cover.y1) / 2,
-      platform.z + z * cos - x * sin,
+      Math.cos(platform.angle) * radius + z * cos - x * sin,
     );
   }
 
@@ -253,7 +254,7 @@ export function createOrbitalView({ setup, selfId, effects, readLook, players })
         }
       } else if (event.type === 'coverHit') {
         burstCover(event.index, event.hp === 0);
-      } else if (event.type === 'suddenDeath') {
+      } else if (event.type === 'coversVanish') {
         // Le dernier état reçu porte encore les murets qui vont se désintégrer.
         (latestGame?.covers ?? []).forEach((hp, index) => {
           if (hp > 0) burstCover(index, true);

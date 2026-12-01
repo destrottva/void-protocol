@@ -6,14 +6,17 @@
 // Les joueurs sont simulés dans le repère de leur plateforme, les orbes dans celui du monde.
 
 import {
+  APPROACH,
   COVER,
   PLATFORM,
   SPAWN,
   aimDirection,
   arenaRadius,
   boundsAt,
+  closestRadius,
   createCovers,
   createPlatforms,
+  placePlatform,
   toWorld,
   turn,
 } from './OrbitalArena.js';
@@ -57,13 +60,6 @@ export const SHIELD = Object.freeze({
   height: 1.1,
   // Demi-angle protégé autour du regard.
   halfAngle: Math.PI / 3,
-});
-
-export const SUDDEN_DEATH = Object.freeze({
-  warningS: 57,
-  startS: 60,
-  shrinkS: 3,
-  scale: 0.6,
 });
 
 // Compensation du retard : un impact sur un joueur peut rester en suspens ce temps au plus,
@@ -131,11 +127,13 @@ class OrbitalRound {
   #coverHealth;
   #players = new Map();
   #orbs = [];
+  // Rayon de départ du cercle, rayon actuel et rayon où les murets disparaissent.
+  #startRadius;
   #radius;
-  #scale = 1;
+  #coverRadius;
+  #standing;
   #now = 0;
-  #warned = false;
-  #sudden = false;
+  #coversGone = false;
   #reverseOrder = false;
   #events = [];
   #eliminations = [];
@@ -143,7 +141,10 @@ class OrbitalRound {
   constructor(playerIds) {
     const owners = shuffle(playerIds);
     this.#platforms = createPlatforms(owners);
-    this.#radius = arenaRadius(owners.length);
+    this.#startRadius = arenaRadius(owners.length);
+    this.#radius = this.#startRadius;
+    this.#coverRadius = (this.#startRadius + APPROACH.duelRadius) / 2;
+    this.#standing = owners.map(() => true);
     this.#covers = createCovers(owners.length);
     this.#coverHealth = this.#covers.map(() => COVER.health);
 
@@ -202,7 +203,8 @@ class OrbitalRound {
 
   getSetup() {
     return {
-      radius: this.#radius,
+      radius: this.#startRadius,
+      minRadius: APPROACH.duelRadius,
       halfWidth: PLATFORM.halfWidth,
       halfDepth: PLATFORM.halfDepth,
       platforms: this.#platforms.map(({ owner, angle, x, z }) => ({ owner, angle, x, z })),
@@ -218,8 +220,6 @@ class OrbitalRound {
         durationMs: SHIELD.durationS * 1000,
         perfectMs: SHIELD.perfectS * 1000,
       },
-      suddenDeathMs: SUDDEN_DEATH.startS * 1000,
-      shrinkScale: SUDDEN_DEATH.scale,
     };
   }
 
@@ -290,11 +290,11 @@ class OrbitalRound {
     this.#retire(player);
   }
 
-  step(dt, { timeMs }) {
+  step(dt, { timeMs, live }) {
     this.#now = timeMs / 1000;
     this.#events = [];
     this.#eliminations = [];
-    this.#updateSuddenDeath();
+    if (live !== false && timeMs > 0) this.#approach(dt);
 
     // L'ordre de traitement alterne pour qu'aucun joueur ne soit favorisé.
     this.#reverseOrder = !this.#reverseOrder;
@@ -349,8 +349,8 @@ class OrbitalRound {
   getGameState() {
     const visible = new Set(['flying', 'pending', 'deflected']);
     return {
-      scale: round(this.#scale),
-      suddenDeathMs: Math.max(0, Math.round((SUDDEN_DEATH.startS - this.#now) * 1000)),
+      radius: round(this.#radius),
+      standing: [...this.#standing],
       covers: [...this.#coverHealth],
       orbs: this.#orbs
         .filter((orb) => visible.has(orb.status))
@@ -375,19 +375,24 @@ class OrbitalRound {
     return this.#players.get(playerId)?.hp ?? 0;
   }
 
-  #updateSuddenDeath() {
-    if (!this.#warned && this.#now >= SUDDEN_DEATH.warningS) {
-      this.#warned = true;
-      this.#events.push({ type: 'suddenDeathWarning' });
-    }
-    if (this.#now < SUDDEN_DEATH.startS) return;
-    if (!this.#sudden) {
-      this.#sudden = true;
+  // Le cercle se resserre au fil du temps, plus vite à chaque élimination, jusqu'au plus près
+  // permis par les plateformes encore en jeu. À mi-course, les murets disparaissent.
+  #approach(dt) {
+    const angles = [...this.#players.values()]
+      .filter((player) => player.alive)
+      .map((player) => player.platform.angle);
+    const closest = closestRadius(angles);
+    if (closest === null) return;
+    const dead = this.#players.size - angles.length;
+    const speed = APPROACH.speed + APPROACH.speedPerElimination * dead;
+    this.#radius = Math.max(closest, this.#radius - speed * dt);
+    for (const platform of this.#platforms) placePlatform(platform, this.#radius);
+
+    if (!this.#coversGone && this.#radius <= this.#coverRadius) {
+      this.#coversGone = true;
       this.#coverHealth.fill(0);
-      this.#events.push({ type: 'suddenDeath' });
+      this.#events.push({ type: 'coversVanish' });
     }
-    const progress = clamp((this.#now - SUDDEN_DEATH.startS) / SUDDEN_DEATH.shrinkS, 0, 1);
-    this.#scale = 1 - (1 - SUDDEN_DEATH.scale) * progress;
   }
 
   #updateTimers(player, dt) {
@@ -418,7 +423,7 @@ class OrbitalRound {
   }
 
   #movePlayer(player, dt) {
-    const bounds = boundsAt(this.#scale);
+    const bounds = boundsAt();
     const first = player.index * 2;
     const boxes = [first, first + 1]
       .filter((cover) => this.#coverHealth[cover] > 0)
@@ -426,14 +431,6 @@ class OrbitalRound {
     const move = turn(player.move, player.yaw - player.platform.angle);
     const { jumped } = stepBody(player.body, dt, move, RULES.speed, { boxes, bounds });
     if (jumped) this.#events.push({ type: 'jump', playerId: player.id });
-
-    // Une plateforme qui rétrécit ramène aussi un joueur immobile vers son centre.
-    const x = clamp(player.body.x, bounds.minX, bounds.maxX);
-    const z = clamp(player.body.z, bounds.minZ, bounds.maxZ);
-    if (x !== player.body.x) player.body.vx = 0;
-    if (z !== player.body.z) player.body.vz = 0;
-    player.body.x = x;
-    player.body.z = z;
   }
 
   // Orbe que le joueur lancerait maintenant : celle qu'il a capturée d'abord, sinon la
@@ -536,7 +533,7 @@ class OrbitalRound {
     if (!contact) {
       Object.assign(orb, next);
       orb.age += dt;
-      if (orb.age >= ORB.maxFlight || isLost(orb, this.#radius)) {
+      if (orb.age >= ORB.maxFlight || isLost(orb, this.#startRadius)) {
         this.#reportImpact(orb, 'void');
         this.#endOrb(orb);
       }
@@ -578,7 +575,7 @@ class OrbitalRound {
       platforms: this.#platforms,
       covers: this.#covers,
       isStanding: (cover) => this.#coverHealth[cover] > 0,
-      scale: this.#scale,
+      isUp: (platform) => this.#standing[platform],
     });
     const keep = (fraction, surface, player) => {
       if (fraction !== null && (first === null || fraction < first.fraction)) {
@@ -709,8 +706,12 @@ class OrbitalRound {
     this.#eliminations.push({ playerId: victim.id, by, cause: 'orb' });
   }
 
+  // La plateforme d'un joueur éliminé ou parti tombe dans le vide, murets compris.
   #retire(player) {
     player.alive = false;
+    this.#standing[player.index] = false;
+    this.#coverHealth[player.index * 2] = 0;
+    this.#coverHealth[player.index * 2 + 1] = 0;
     player.captured = null;
     player.shield = null;
     player.shieldRequest = null;
@@ -788,7 +789,7 @@ export default Object.freeze({
     'Clic gauche : lancer son orbe. Maintenez 1,2 s pour un Super Tir, deux fois plus violent.',
     'Clic droit ou E : bouclier. Au tout dernier instant, la parade parfaite capture l’orbe adverse.',
     '3 points de vie. Vos murets cèdent après 2 impacts.',
-    'À 60 s, mort subite : plus de murets, et les plateformes rétrécissent. Le dernier en vie gagne.',
+    'Les plateformes se rapprochent peu à peu, plus vite à chaque élimination, et les murets disparaissent à mi-course. Le dernier en vie gagne.',
   ]),
   create(playerIds) {
     return new OrbitalRound(playerIds);

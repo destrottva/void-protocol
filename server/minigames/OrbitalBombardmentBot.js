@@ -2,7 +2,7 @@
 // (game:state) et le décor de la manche, et ne produit que des entrées de joueur : la manche
 // lui applique les mêmes déplacements, charges et recharges qu'à un humain.
 
-import { aimDirection, boundsAt, toLocal, turn } from './OrbitalArena.js';
+import { aimDirection, boundsAt, placePlatform, toLocal, turn } from './OrbitalArena.js';
 import {
   ORB,
   advanceOrb,
@@ -59,6 +59,8 @@ class OrbitalPilot {
   #id;
   #setup;
   #platform;
+  // Plateformes à leur position du moment (le cercle se resserre).
+  #platforms;
   #index;
   #random;
   #elapsed = 0;
@@ -79,7 +81,8 @@ class OrbitalPilot {
     this.#id = playerId;
     this.#setup = setup;
     this.#index = setup.platforms.findIndex((platform) => platform.owner === playerId);
-    this.#platform = setup.platforms[this.#index];
+    this.#platform = { ...setup.platforms[this.#index] };
+    this.#platforms = setup.platforms.map((platform) => ({ ...platform }));
     this.#random = random;
     this.#yaw = this.#platform?.angle ?? 0;
     this.#jumpTimer = this.#between(JUMP_S);
@@ -100,6 +103,7 @@ class OrbitalPilot {
     };
     if (!self?.alive) return input;
     this.#elapsed += dt;
+    this.#follow(state.game);
 
     const velocities = this.#readVelocities(state.players, dt);
     const defence = this.#defend(self, state.game);
@@ -123,11 +127,17 @@ class OrbitalPilot {
       this.#jumpTimer = this.#between(JUMP_S);
       input.jump = true;
     }
-    const move = defence.move ?? this.#wander(self, state.game.scale, dt);
+    const move = defence.move ?? this.#wander(self, dt);
     const relative = turn(turn(move, this.#platform.angle), -this.#yaw);
     input.x = relative.x;
     input.z = relative.z;
     return input;
+  }
+
+  // Replace les plateformes sur le cercle du moment.
+  #follow(game) {
+    for (const platform of this.#platforms) placePlatform(platform, game.radius);
+    placePlatform(this.#platform, game.radius);
   }
 
   #between([min, max]) {
@@ -156,10 +166,10 @@ class OrbitalPilot {
 
   #scenery(game) {
     return {
-      platforms: this.#setup.platforms,
+      platforms: this.#platforms,
       covers: this.#setup.covers,
       isStanding: (cover) => game.covers[cover] > 0,
-      scale: game.scale,
+      isUp: (platform) => game.standing[platform],
     };
   }
 
@@ -269,7 +279,7 @@ class OrbitalPilot {
       side = { x: -side.x, z: -side.z };
     }
     // Sans place de ce côté, l'autre.
-    const bounds = boundsAt(1);
+    const bounds = boundsAt();
     if (Math.abs(position.x + side.x * 1.5) > bounds.maxX) side = { x: -side.x, z: -side.z };
     return side;
   }
@@ -374,8 +384,8 @@ class OrbitalPilot {
   }
 
   // Déplacement habituel : de point en point sur la plateforme (repère de la plateforme).
-  #wander(self, scale, dt) {
-    const bounds = boundsAt(scale);
+  #wander(self, dt) {
+    const bounds = boundsAt();
     this.#strafeTimer -= dt;
     if (!this.#strafe || this.#strafeTimer <= 0) {
       this.#strafeTimer = this.#between(STRAFE_S);

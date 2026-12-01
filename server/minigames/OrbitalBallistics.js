@@ -81,8 +81,9 @@ function boxContact(from, to, box) {
 
 // Premier élément du décor rencontré entre deux positions (repère du monde) :
 // { fraction, surface: 'cover' | 'platform', cover } (cover : indice du muret), ou null.
-// covers : les murets (repère de leur plateforme) ; isStanding(indice) écarte les détruits.
-export function sceneryContact(from, to, { platforms, covers, isStanding, scale }) {
+// covers : les murets (repère de leur plateforme) ; isStanding(indice) écarte les détruits ;
+// isUp(indice) écarte les plateformes tombées.
+export function sceneryContact(from, to, { platforms, covers, isStanding, isUp = () => true }) {
   let first = null;
   const keep = (fraction, surface, cover) => {
     if (fraction !== null && (first === null || fraction < first.fraction)) {
@@ -91,16 +92,17 @@ export function sceneryContact(from, to, { platforms, covers, isStanding, scale 
   };
 
   const slab = {
-    x0: -PLATFORM.halfWidth * scale,
-    x1: PLATFORM.halfWidth * scale,
+    x0: -PLATFORM.halfWidth,
+    x1: PLATFORM.halfWidth,
     y0: -PLATFORM.thickness,
     y1: 0,
-    z0: -PLATFORM.halfDepth * scale,
-    z1: PLATFORM.halfDepth * scale,
+    z0: -PLATFORM.halfDepth,
+    z1: PLATFORM.halfDepth,
   };
   // Une plateforme trop éloignée du segment ne peut pas être touchée.
   const reach = PLATFORM_REACH + Math.hypot(to.x - from.x, to.z - from.z);
   platforms.forEach((platform, index) => {
+    if (!isUp(index)) return;
     if (Math.hypot(from.x - platform.x, from.z - platform.z) > reach) return;
     const a = toLocal(platform, from);
     const b = toLocal(platform, to);

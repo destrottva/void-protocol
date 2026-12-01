@@ -10,8 +10,12 @@ const SLAB_THICKNESS = 0.6;
 const NEUTRAL_COLOR = '#7f8cad';
 const ALERT_COLOR = '#ff3050';
 const CRACKED_COLOR = '#ffb25c';
-// Vitesse de lissage (par seconde) du rétrécissement des plateformes.
-const SHRINK_RATE = 12;
+// Durée (secondes) du clignotement rouge des néons quand les murets disparaissent.
+const ALERT_S = 1.6;
+// Accélération (unités par seconde carrée) d'une plateforme qui tombe, et profondeur où elle
+// disparaît.
+const FALL_GRAVITY = 14;
+const FALL_DEPTH = -40;
 const TEXTURE_WIDTH = 512;
 const TEXTURE_HEIGHT = 384;
 
@@ -214,8 +218,8 @@ function createShieldTexture(cracked) {
 function toLocal(platform, x, z) {
   const cos = Math.cos(platform.angle);
   const sin = Math.sin(platform.angle);
-  const dx = x - platform.x;
-  const dz = z - platform.z;
+  const dx = x - platform.pos.x;
+  const dz = z - platform.pos.z;
   return { x: dx * cos - dz * sin, z: dz * cos + dx * sin };
 }
 
@@ -223,7 +227,6 @@ function createPlatform(platform, color, seed, setup, dot) {
   const group = new THREE.Group();
   group.position.set(platform.x, 0, platform.z);
   group.rotation.y = platform.angle;
-  // Tout ce qui rétrécit pendant la mort subite.
   const body = new THREE.Group();
   group.add(body);
 
@@ -285,7 +288,7 @@ function createPlatform(platform, color, seed, setup, dot) {
   group.add(glow);
 
   const edgeColor = new THREE.Color(color);
-  return { data: platform, group, body, top, neon, flame, glow, edgeColor, dark: false };
+  return { data: platform, pos: { x: platform.x, z: platform.z }, group, body, top, neon, flame, glow, edgeColor, drop: 0, fallen: false };
 }
 
 // Muret d'énergie : champ translucide et socle émetteur.
@@ -470,7 +473,9 @@ function createScene(setup, { players }) {
   const debris = createDebris(setup.radius);
   group.add(wreck.group, debris.group);
 
-  let scale = 1;
+  let alertUntil = -1;
+  let lastTime = 0;
+  let radius = setup.radius;
   const alert = new THREE.Color(ALERT_COLOR);
 
   // Aspect d'un muret selon ses points de résistance : intact, fissuré ou détruit.
@@ -504,23 +509,33 @@ function createScene(setup, { players }) {
       debris.update(delta, time);
 
       if (game) {
-        scale += (game.scale - scale) * (1 - Math.exp(-SHRINK_RATE * delta));
+        radius = game.radius;
         covers.forEach((cover, index) => dressCover(cover, game.covers[index] ?? 0));
       }
-      // Alerte de mort subite : les néons virent au rouge par à-coups.
-      const warning = game !== null && game.suddenDeathMs > 0 && game.suddenDeathMs <= 3000;
-      const shrinking = game !== null && game.suddenDeathMs === 0 && game.scale > setup.shrinkScale;
-      const flash = warning || shrinking ? (Math.sin(time * 16) + 1) / 2 : 0;
+      // Quand les murets disparaissent, les néons virent au rouge par à-coups.
+      lastTime = time;
+      const flash = time < alertUntil ? (Math.sin(time * 16) + 1) / 2 : 0;
 
-      for (const platform of platforms) {
-        platform.body.scale.set(scale, 1, scale);
-        const lit = platform.dark ? 0.08 : 1;
+      platforms.forEach((platform, index) => {
+        platform.pos.x = Math.sin(platform.data.angle) * radius;
+        platform.pos.z = Math.cos(platform.data.angle) * radius;
+        platform.group.position.x = platform.pos.x;
+        platform.group.position.z = platform.pos.z;
+        // Une plateforme dont le joueur est éliminé ou parti tombe dans le vide.
+        if (game && game.standing[index] === false) platform.fallen = true;
+        if (platform.fallen) {
+          platform.drop += FALL_GRAVITY * delta;
+          platform.group.position.y -= platform.drop * delta;
+          platform.group.rotation.z += delta * 0.35 * (index % 2 === 0 ? 1 : -1);
+          platform.group.visible = platform.group.position.y > FALL_DEPTH;
+        }
+        const lit = 1;
         platform.neon.color.copy(platform.edgeColor).lerp(alert, flash).multiplyScalar(lit);
         platform.top.emissiveIntensity = (0.95 + Math.sin(time * 2.2) * 0.18) * lit;
         // L'intensité tombe à zéro sans masquer la lumière, ce qui recompilerait les matériaux.
         platform.glow.intensity = 22 * lit;
         platform.flame.material.opacity = (0.7 + Math.sin(time * 9 + platform.data.angle * 5) * 0.12) * lit;
-      }
+      });
       for (const cover of covers) {
         if (cover.health <= 0) continue;
         const flicker = cover.health === 1 && Math.sin(time * 31) > 0.7 ? 0.35 : 0;
@@ -529,20 +544,15 @@ function createScene(setup, { players }) {
       }
     },
 
-    // La plateforme d'un joueur parti s'éteint.
     handleEvent(event) {
-      if (event.type !== 'eliminated' || event.cause !== 'disconnect') return;
-      const platform = platforms.find((entry) => entry.data.owner === event.playerId);
-      if (platform) platform.dark = true;
+      if (event.type === 'coversVanish') alertUntil = lastTime + ALERT_S;
     },
 
     isOverGround(x, z) {
-      return platforms.some(({ data }) => {
-        const local = toLocal(data, x, z);
-        return (
-          Math.abs(local.x) <= setup.halfWidth * scale &&
-          Math.abs(local.z) <= setup.halfDepth * scale
-        );
+      return platforms.some((platform) => {
+        if (platform.fallen) return false;
+        const local = toLocal(platform, x, z);
+        return Math.abs(local.x) <= setup.halfWidth && Math.abs(local.z) <= setup.halfDepth;
       });
     },
 

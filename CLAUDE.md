@@ -30,7 +30,7 @@ server/                      Serveur de jeu
     HangarEscapeBot.js       Pilotes des bots du hangar : Fuyard et Chasseur
     HangarPaths.js           Grille de déplacement des bots du hangar : visibilité et chemins
     OrbitalBombardment.js    Mini-jeu « Bombardement Orbital » : duel, orbes et boucliers
-    OrbitalArena.js          Géométrie de l'arène : plateformes, murets, repères
+    OrbitalArena.js          Géométrie de l'arène : plateformes, murets, rapprochement
     OrbitalBallistics.js     Trajectoire des orbes, contacts et visée
     OrbitalBombardmentBot.js  Pilote des bots de « Bombardement Orbital »
     shared/
@@ -730,8 +730,9 @@ vide. Manche classique de **120 s**.
 **Arène** (`OrbitalArena.js`)
 
 - Autant de plateformes que de participants (de 1 à 8), une par joueur, tirée au sort, en
-  cercle et tournées vers le centre. Rayon du cercle : 14, ou davantage pour que les centres
-  de deux voisines restent à 16 l'un de l'autre (environ 21 à 8 joueurs).
+  cercle et tournées vers le centre. Rayon de départ du cercle : 14, ou davantage pour que
+  les centres de deux voisines restent à 16 l'un de l'autre (environ 21 à 8 joueurs) ; il
+  diminue ensuite (voir « Rapprochement des plateformes »).
 - Plateforme de 8 de large, 6 de profondeur, 0,6 d'épaisseur. Des parois invisibles
   retiennent le centre du joueur à 0,5 du bord : on ne tombe pas.
 - Deux murets d'énergie par plateforme (1,8 de large, 1,1 de haut, 0,35 d'épaisseur), côté
@@ -796,11 +797,19 @@ vide. Manche classique de **120 s**.
   (250 ms au plus) : une parade partie à temps compte encore. Un bot n'a pas de retard.
 - Les tirs partent du lanceur au moment où le serveur reçoit son relâchement.
 
-**Mort subite**
+**Rapprochement des plateformes** (remplace toute mort subite)
 
-- Avertissement à 57 s (les néons clignotent en rouge). À **60 s**, tous les murets se
-  désintègrent et les plateformes rétrécissent en 3 s jusqu'à **60 %** de leur taille, en
-  ramenant les joueurs vers leur centre.
+- Dès le « GO », le rayon du cercle diminue de `0,1 + 0,12 × (joueurs éliminés)` unité par
+  seconde : plus il y a d'éliminations, plus on se rapproche vite. Rien ne bouge avant le
+  « GO », ni quand il reste moins de 2 plateformes (seul, l'arène reste fixe).
+- Le rayon s'arrête à `max(8, 9,5 / (2 sin(écart minimal / 2)))` entre les plateformes encore
+  debout : 8 en duel, soit **10** entre les bords qui se font face, et jamais moins de 9,5 entre
+  les centres de deux voisines.
+- Quand le rayon a parcouru la moitié du chemin (`(départ + 8) / 2`), tous les murets restants
+  se désintègrent d'un coup (événement `coversVanish` : éclats, son, néons rouges 1,6 s).
+- La plateforme d'un joueur éliminé ou déconnecté tombe dans le vide : ses murets disparaissent
+  et elle ne gêne plus aucun tir.
+- Les bots suivent le déplacement (position des plateformes lue dans `game.radius`).
 
 **Éliminations et déconnexions** (une exclusion compte comme un départ)
 
@@ -940,8 +949,7 @@ propre orbe est en main), `capturedFrom` (identifiant du propriétaire de l'orbe
 | `orbImpact` | `orbId`, `x`, `y`, `z`, `surface` : `platform`, `cover` ou `void` | `orbital-bombardment` |
 | `coverHit` | `index` (muret), `hp` (restants, 0 : détruit) | `orbital-bombardment` |
 | `orbReturn` | `playerId` (propriétaire qui retrouve son orbe après un vol ou une capture) | `orbital-bombardment` |
-| `suddenDeathWarning` | aucune | `orbital-bombardment` |
-| `suddenDeath` | aucune | `orbital-bombardment` |
+| `coversVanish` | aucune (tous les murets restants se désintègrent) | `orbital-bombardment` |
 
 `game` (propre au mini-jeu) pour `holographic-protocols` :
 `{ wave, stage, stageMs, target, paused, tiles }` où `stage` vaut `idle` (avant la première
@@ -952,16 +960,17 @@ encore de forme), `v` (dalle tombée qui se désintègre) ou `-` (dalle disparue
 `setup` : `{ grid, pitch, tileHalf, supportHalf, shapes, announceMs, fallMs, riseMs,
 firstWaveMs }`.
 
-`game` pour `orbital-bombardment` : `{ scale, suddenDeathMs, covers, orbs }`, où `scale` est
-la taille des plateformes (1, puis jusqu'à 0,6), `suddenDeathMs` le temps restant avant la
-mort subite (0 ensuite), `covers` les points restants de chaque muret (0 à 2, dans l'ordre de
-`setup.covers`) et `orbs` les seules orbes en vol :
+`game` pour `orbital-bombardment` : `{ radius, standing, covers, orbs }`, où `radius` est le
+rayon courant du cercle des plateformes (de `setup.radius` vers `setup.minRadius`),
+`standing` dit pour chaque plateforme (dans l'ordre de `setup.platforms`) si elle tient
+encore (`false` : elle est tombée), `covers` les points restants de chaque muret (0 à 2, dans
+l'ordre de `setup.covers`) et `orbs` les seules orbes en vol :
 `[{ id, owner, thrower, x, y, z, vx, vy, vz, super, state }]`. `id` est le numéro de la
 plateforme du propriétaire et `state` vaut `flying`, `pending` (impact en suspens) ou
 `deflected`. Son `setup` : `{ radius, halfWidth, halfDepth, platforms: [{ owner, angle, x,
 z }], covers: [{ platform, x0, x1, y0, y1, z0, z1 }], orb: { radius, gravity }, chargeMs,
 hitPoints, eyeHeight, shield: { radius, height, halfAngle, durationMs, perfectMs },
-suddenDeathMs, shrinkScale }`, les murets étant décrits dans le repère de leur plateforme
+minRadius }`, `radius` étant le rayon de départ, les murets étant décrits dans le repère de leur plateforme
 (x vers la droite d'un joueur tourné vers le centre, z vers l'extérieur).
 
 Données de `tournament:phase` :

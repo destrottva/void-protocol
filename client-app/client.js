@@ -508,11 +508,8 @@ network.on('game:event', (event) => {
     case 'orbReturn':
       if (isSelf) audio.play('orbReturn');
       break;
-    case 'suddenDeathWarning':
-      audio.play('suddenWarning');
-      break;
-    case 'suddenDeath':
-      audio.play('suddenDeath');
+    case 'coversVanish':
+      audio.play('coversVanish');
       break;
     default:
       console.warn('Événement inconnu :', event.type);

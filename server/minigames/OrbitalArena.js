@@ -26,9 +26,21 @@ export const COVER = Object.freeze({
 // Position de départ dans le repère de la plateforme.
 export const SPAWN = Object.freeze({ x: 0, z: 0.5 });
 
-// Rayon minimal du cercle, et écart visé entre les centres de deux plateformes voisines.
+// Rayon minimal du cercle au départ, et écart visé entre les centres de deux plateformes
+// voisines.
 const MIN_RADIUS = 14;
 const NEIGHBOUR_SPACING = 16;
+
+// Rapprochement des plateformes : le cercle se resserre pendant la manche.
+export const APPROACH = Object.freeze({
+  // Rayon d'un duel : environ 10 d'un bord à l'autre entre deux plateformes opposées.
+  duelRadius: 8,
+  // Écart minimal entre les centres de deux plateformes voisines encore en jeu.
+  minSpacing: 9.5,
+  // Vitesse de rapprochement du rayon (unités par seconde), puis gain par joueur éliminé.
+  speed: 0.1,
+  speedPerElimination: 0.12,
+});
 
 export function arenaRadius(count) {
   if (count < 2) return MIN_RADIUS;
@@ -61,11 +73,32 @@ export function createCovers(platformCount) {
   });
 }
 
-// Limites du centre d'un joueur pour une plateforme réduite au facteur scale.
-export function boundsAt(scale) {
-  const x = PLATFORM.halfWidth * scale - PLATFORM.margin;
-  const z = PLATFORM.halfDepth * scale - PLATFORM.margin;
+// Limites du centre d'un joueur sur sa plateforme.
+export function boundsAt() {
+  const x = PLATFORM.halfWidth - PLATFORM.margin;
+  const z = PLATFORM.halfDepth - PLATFORM.margin;
   return { minX: -x, maxX: x, minZ: -z, maxZ: z };
+}
+
+// Place une plateforme sur le cercle de rayon radius.
+export function placePlatform(platform, radius) {
+  platform.x = Math.sin(platform.angle) * radius;
+  platform.z = Math.cos(platform.angle) * radius;
+}
+
+// Rayon que le cercle peut atteindre au plus près, d'après les angles des plateformes encore
+// en jeu : celui d'un duel, ou davantage pour que deux voisines gardent leur écart. null
+// quand il reste moins de deux plateformes (le cercle ne bouge plus).
+export function closestRadius(angles) {
+  if (angles.length < 2) return null;
+  const sorted = [...angles].sort((a, b) => a - b);
+  let smallest = Infinity;
+  sorted.forEach((angle, index) => {
+    const next = index + 1 < sorted.length ? sorted[index + 1] : sorted[0] + Math.PI * 2;
+    smallest = Math.min(smallest, next - angle);
+  });
+  const spacing = APPROACH.minSpacing / (2 * Math.sin(Math.min(smallest, Math.PI) / 2));
+  return Math.max(APPROACH.duelRadius, spacing);
 }
 
 // Rotation d'un vecteur horizontal d'un angle autour de la verticale. Les entrées d'un joueur
