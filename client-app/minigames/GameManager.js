@@ -2,9 +2,11 @@
 // et interpole les états reçus du serveur.
 //
 // Contrat d'un module de mini-jeu :
-//   { id, controlsHint, createScene(setup) -> { group, update(delta, time, game), isOverGround(x, z) } }
-// En option : pushStyle ('electric'), et pour la scène hud(game) -> infos d'objectif du HUD
-// et setDebug(enabled). `game` est l'état propre au mini-jeu (game:state.game), ou null.
+//   { id, controlsHint, createScene(setup, { camera }) ->
+//     { group, update(delta, time, game), isOverGround(x, z) } }
+// En option : firstPerson (vue à la première personne), pushStyle ('electric'), et pour la
+// scène hud(game, self) -> infos d'objectif du HUD et setDebug(enabled). `game` est l'état
+// propre au mini-jeu (game:state.game), ou null ; self la position { x, z } du joueur local.
 
 import { createSnapshotBuffer } from '../core/snapshots.js';
 import { createAvatar } from '../engine/avatar.js';
@@ -94,9 +96,15 @@ export function createGameManager(stage) {
       return module?.controlsHint ?? '';
     },
 
+    // Le mini-jeu chargé se joue-t-il à la première personne ?
+    get firstPerson() {
+      return module?.firstPerson === true;
+    },
+
     // Infos d'objectif du HUD (forme cible, décompte), ou null.
-    hudInfo(state) {
-      return scene?.hud?.(state?.game ?? null) ?? null;
+    hudInfo(state, selfId) {
+      const self = state?.players.find((player) => player.id === selfId && player.alive);
+      return scene?.hud?.(state?.game ?? null, self ? { x: self.x, z: self.z } : null) ?? null;
     },
 
     // Mode debug : indices et zones d'appui de la scène, cylindres de collision.
@@ -110,7 +118,7 @@ export function createGameManager(stage) {
       unload();
       module = MINI_GAMES.get(gameId);
       if (!module) throw new Error(`Mini-jeu inconnu côté client : ${gameId}`);
-      scene = module.createScene(setup);
+      scene = module.createScene(setup, { camera: stage.camera });
       stage.world.add(scene.group);
 
       for (const player of players) {
@@ -120,6 +128,8 @@ export function createGameManager(stage) {
           isSelf: player.id === selfId,
         });
         avatar.root.visible = false;
+        // En vue à la première personne, le joueur local ne voit pas son propre corps.
+        if (module.firstPerson && player.id === selfId) avatar.setFirstPerson(true);
         stage.world.add(avatar.root);
         // heading : orientation reçue du serveur ; facing : orientation affichée.
         fighters.set(player.id, {

@@ -6,6 +6,12 @@ import * as THREE from './three.js';
 const GAME_POSITION = new THREE.Vector3(0, 21, 20);
 const GAME_TARGET = new THREE.Vector3(0, -0.5, 1);
 const REFERENCE_ASPECT = 16 / 9;
+const DEFAULT_FOV = 45;
+const FPS_FOV = 78;
+const EYE_HEIGHT = 1.62;
+// Hauteur des yeux d'un joueur étourdi, couché sur le dos.
+const LYING_EYE_HEIGHT = 0.5;
+const MAX_PITCH = 1.45;
 
 export function createStage(container) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -18,7 +24,7 @@ export function createStage(container) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#03040b');
-  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 600);
+  const camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.1, 600);
 
   const sun = new THREE.DirectionalLight('#fff0dd', 2.6);
   sun.position.set(9, 22, 7);
@@ -50,6 +56,10 @@ export function createStage(container) {
   const desiredPosition = new THREE.Vector3();
   const desiredTarget = new THREE.Vector3();
   const lookTarget = new THREE.Vector3();
+  // Vue à la première personne : direction du regard (réglée par le client à chaque image).
+  const look = { yaw: 0, pitch: 0, lying: false };
+  let eyeLift = 0;
+  const forward = new THREE.Vector3();
 
   function resize() {
     const width = window.innerWidth;
@@ -61,7 +71,40 @@ export function createStage(container) {
   window.addEventListener('resize', resize);
   resize();
 
+  function setFov(fov) {
+    if (camera.fov === fov) return;
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+
+  // Caméra des yeux du joueur : position suivie sans prédiction, regard immédiat.
+  function updateFirstPerson(delta) {
+    const eye = locateTarget(followedId);
+    if (!eye) return false;
+    setFov(FPS_FOV);
+    eyeLift += ((look.lying ? 1 : 0) - eyeLift) * (1 - Math.exp(-delta * 14));
+    camera.position.set(
+      eye.x,
+      eye.y + EYE_HEIGHT + (LYING_EYE_HEIGHT - EYE_HEIGHT) * eyeLift,
+      eye.z,
+    );
+    camera.rotation.set(
+      Math.max(-MAX_PITCH, Math.min(MAX_PITCH, look.pitch)) + eyeLift * 0.35,
+      look.yaw,
+      0,
+      'YXZ',
+    );
+    return true;
+  }
+
   function updateCamera(delta) {
+    if (mode === 'fps' && followedId && updateFirstPerson(delta)) {
+      // Les autres vues repartent de ce que la caméra regarde, sans à-coup.
+      camera.getWorldDirection(forward);
+      lookTarget.copy(camera.position).addScaledVector(forward, 10);
+      return;
+    }
+    setFov(DEFAULT_FOV);
     // Sur un écran étroit, la caméra recule pour garder toute l'arène visible.
     const fit = Math.max(1, REFERENCE_ASPECT / camera.aspect);
     const followed = mode === 'spectator' && followedId ? locateTarget(followedId) : null;
@@ -94,11 +137,19 @@ export function createStage(container) {
 
   return {
     world,
+    camera,
+    canvas: renderer.domElement,
     // 'menu' : orbite lente ; 'game' : vue plongeante fixe ; 'spectator' : orbite
-    // d'ensemble, ou suivi du joueur targetId.
+    // d'ensemble, ou suivi du joueur targetId ; 'fps' : yeux du joueur targetId.
     setCameraMode(nextMode, targetId = null) {
       mode = nextMode;
       followedId = targetId;
+    },
+    // Regard en vue 'fps' (radians) ; lying : joueur étourdi, couché sur le dos.
+    setLook(yaw, pitch, lying = false) {
+      look.yaw = yaw;
+      look.pitch = pitch;
+      look.lying = lying;
     },
     setTargetLocator(locator) {
       locateTarget = locator;

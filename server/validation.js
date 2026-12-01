@@ -104,9 +104,15 @@ export function parseDebug(payload) {
 
 export function parseInput(payload) {
   if (!isPlainObject(payload)) return null;
-  const { x, z, jump, action } = payload;
+  const { x, z, jump, action, yaw } = payload;
   if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
   if (typeof jump !== 'boolean' || typeof action !== 'boolean') return null;
   const clamp = (value) => Math.max(-1, Math.min(1, value));
-  return { x: clamp(x), z: clamp(z), jump, action };
+  const input = { x: clamp(x), z: clamp(z), jump, action };
+  // yaw (optionnel) : direction du regard, en radians. Il est ramené entre -π et π.
+  if (yaw !== undefined) {
+    if (!Number.isFinite(yaw)) return null;
+    input.yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+  }
+  return input;
 }

@@ -242,6 +242,15 @@ export function createUI(handlers) {
     $('debug-game-label').hidden = !isAdmin;
   }
 
+  // Indicateur discret : le joueur est-il sur une dalle qui restera ?
+  function renderZone(zone) {
+    const node = $('hud-zone');
+    node.hidden = !zone;
+    if (!zone) return;
+    node.textContent = zone === 'safe' ? 'ZONE SÛRE' : 'DANGER';
+    node.className = `zone ${zone}`;
+  }
+
   // Objectif de vague : forme cible et décompte. info vaut null hors des mini-jeux qui en ont.
   function renderObjective(info) {
     $('hud-objective').hidden = !info;
@@ -318,6 +327,23 @@ export function createUI(handlers) {
       $('admin-status').textContent = message;
       if (!value) api.showDebugPanel(false);
       updateHostControls();
+    },
+
+    // Invite à cliquer pour reprendre la souris (vue à la première personne), et réticule.
+    showLockPrompt(visible) {
+      $('lock-prompt').hidden = !visible;
+    },
+
+    showCrosshair(visible) {
+      $('crosshair').hidden = !visible;
+    },
+
+    // Éclair plein écran : onde de choc lancée (« shock ») ou joueur étourdi (« stun »).
+    flashShock(kind) {
+      const node = $('fx-flash');
+      node.className = 'fx-flash';
+      void node.offsetWidth;
+      node.classList.add(kind);
     },
 
     showDebugPanel(open) {
@@ -409,6 +435,7 @@ export function createUI(handlers) {
 
     updateHud({ timeLeftMs, aliveCount, cooldown, spectating, followedName, players, objective }) {
       renderObjective(objective ?? null);
+      renderZone(spectating ? null : (objective?.zone ?? null));
       $('hud-timer').textContent = formatTime(timeLeftMs);
       $('hud-alive').textContent = `En vie : ${aliveCount}`;
       $('hud-cooldown').style.width = `${(1 - cooldown) * 100}%`;

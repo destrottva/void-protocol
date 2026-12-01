@@ -24,6 +24,9 @@ let room = null;
 let phase = null;
 let gameState = null;
 let followedId = null;
+// Vue à la première personne en cours pour le joueur local (souris verrouillée ou à reprendre).
+let lookActive = false;
+let lastUnlockAt = 0;
 let adminKey = typeof loadValue(ADMIN_KEY) === 'string' ? loadValue(ADMIN_KEY) : null;
 let isAdmin = false;
 
@@ -69,6 +72,7 @@ const input = createInput({
     if (isRoundPhase()) network.send('game:input', state);
   },
   onActionPress: cycleSpectatorView,
+  onLockChange: handleLockChange,
 });
 
 // Mode admin : la clé est vérifiée par le serveur, qui seul accorde les droits. Elle est
@@ -94,9 +98,45 @@ async function loginAdmin(key, { manual = false } = {}) {
 // Échap : panneau de debug de la manche, réservé aux administrateurs.
 window.addEventListener('keydown', (event) => {
   if (event.code !== 'Escape' || event.repeat || !isAdmin || !isRoundPhase()) return;
+  // Échap qui vient de libérer la souris a déjà ouvert le panneau (pointerlockchange).
+  if (performance.now() - lastUnlockAt < 200) return;
   event.preventDefault();
-  ui.showDebugPanel(!ui.isDebugPanelOpen());
+  const open = !ui.isDebugPanelOpen();
+  ui.showDebugPanel(open);
+  if (!open && lookActive && !input.locked) ui.showLockPrompt(true);
 });
+
+// Vue à la première personne : la souris est libérée par Échap (ou en quittant la fenêtre) ;
+// un clic sur la scène la reprend. Un admin voit alors le panneau de debug, utilisable à la souris.
+function handleLockChange(locked) {
+  if (!lookActive || !isRoundPhase()) return;
+  if (locked) {
+    ui.showLockPrompt(false);
+    ui.showDebugPanel(false);
+    return;
+  }
+  lastUnlockAt = performance.now();
+  if (isAdmin) ui.showDebugPanel(true);
+  else ui.showLockPrompt(true);
+}
+
+// Active la vue à la première personne pour la manche : regard dans le sens du départ, souris
+// verrouillée si le navigateur l'accepte, sinon invite à cliquer.
+async function startFirstPerson() {
+  lookActive = true;
+  input.setLook(true, stage.canvas);
+  const self = selfFighter();
+  if (self) input.faceDirection(self.ry);
+  ui.showCrosshair(true);
+  if (!(await input.requestLock()) && lookActive && isRoundPhase()) ui.showLockPrompt(true);
+}
+
+function stopFirstPerson() {
+  lookActive = false;
+  input.setLook(false);
+  ui.showLockPrompt(false);
+  ui.showCrosshair(false);
+}
 
 function isRoundPhase() {
   return phase?.phase === 'countdown' || phase?.phase === 'playing';
@@ -135,6 +175,7 @@ function exitRoom({ forget = true } = {}) {
   phase = null;
   gameState = null;
   input.setEnabled(false);
+  stopFirstPerson();
   ui.showDebugPanel(false);
   gameManager.unload();
   stage.setCameraMode('menu');
@@ -233,11 +274,13 @@ function enterRound(previous) {
   gameManager.pushState(gameState);
   ui.showHud(phase, gameManager.controlsHint);
   input.setEnabled(true);
+  if (!alreadyLoaded && gameManager.firstPerson) startFirstPerson();
   input.resend();
   refreshHud();
 }
 
 function leaveRound() {
+  stopFirstPerson();
   ui.showDebugPanel(false);
   input.setEnabled(false);
   gameState = null;
@@ -258,7 +301,11 @@ function refreshHud() {
 
   if (spectating) {
     if (followedId && !fighters.get(followedId)?.alive) followedId = null;
+    // Éliminé : caméra spectateur, souris rendue (un clic change de vue).
+    if (lookActive) stopFirstPerson();
     stage.setCameraMode('spectator', followedId);
+  } else if (gameManager.firstPerson) {
+    stage.setCameraMode('fps', session.playerId);
   } else {
     stage.setCameraMode('game');
   }
@@ -268,7 +315,7 @@ function refreshHud() {
     paused: gameState.game?.paused === true,
   });
   ui.updateHud({
-    objective: gameManager.hudInfo(gameState),
+    objective: gameManager.hudInfo(gameState, session.playerId),
     timeLeftMs: gameState.timeLeftMs,
     aliveCount: gameState.players.filter((player) => player.alive).length,
     cooldown: self?.cooldown ?? 0,
@@ -346,6 +393,10 @@ network.on('game:event', (event) => {
   else if (event.type === 'tilesFall') audio.play('tilesFall');
   else if (event.type === 'tilesRise') audio.play('tilesRise');
   else if (event.type === 'tilesVanish') audio.play('tilesVanish');
+
+  // Retour visuel plein écran pour le joueur local.
+  if (isSelf && event.type === 'push') ui.flashShock('shock');
+  else if (isSelf && event.type === 'stun') ui.flashShock('stun');
 });
 
 // Une autre fenêtre a repris la place : la session enregistrée lui appartient.
@@ -361,6 +412,8 @@ ui.setConnected(false);
 ui.showScreen('home');
 stage.setCameraMode('menu');
 stage.start((delta, frameTime) => {
+  // Le regard est celui de la souris, sans délai ; la position vient du serveur.
+  if (lookActive) stage.setLook(input.view.yaw, input.view.pitch, selfFighter()?.stun > 0);
   gameManager.update(delta, frameTime);
   ui.tick();
 });

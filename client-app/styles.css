@@ -724,15 +724,18 @@ tr.self {
   border-left-color: var(--cyan);
 }
 
-/* Objectif de vague (forme cible et décompte). */
+/* Objectif de vague (forme cible et décompte) : grand, en haut de l'écran. */
 .objective {
   position: absolute;
-  top: 8.6rem;
+  top: 0.8rem;
   left: 50%;
+  z-index: 2;
   display: flex;
   align-items: center;
-  gap: 1rem;
-  padding: 0.5rem 1.4rem;
+  gap: 1.4rem;
+  padding: 0.7rem 2rem;
+  border-bottom-width: 4px;
+  box-shadow: 0 0 36px -8px var(--shape, transparent);
   background: var(--panel);
   border-bottom: 2px solid var(--shape, var(--cyan));
   text-shadow: 0 0 6px #000;
@@ -740,8 +743,8 @@ tr.self {
 }
 
 .objective svg {
-  width: 4.6rem;
-  height: 4.6rem;
+  width: 6.4rem;
+  height: 6.4rem;
   fill: var(--shape, transparent);
   stroke: #fff;
   stroke-width: 0.08;
@@ -751,7 +754,7 @@ tr.self {
 .objective div {
   display: flex;
   flex-direction: column;
-  min-width: 8rem;
+  min-width: 12rem;
 }
 
 .objective span {
@@ -762,14 +765,15 @@ tr.self {
 }
 
 .objective strong {
-  font-size: 1.7rem;
+  color: var(--shape, #fff);
+  font-size: 2.6rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .objective b {
   min-width: 2ch;
-  font-size: 3.4rem;
+  font-size: 5rem;
   line-height: 1;
   text-align: center;
 }
@@ -831,4 +835,95 @@ details.admin input {
 .player-grid li .bot-remove {
   margin-left: auto;
   padding: 0.2em 0.6em;
+}
+
+/* Le bloc chrono descend sous l'objectif quand celui-ci est affiché. */
+.hud:has(.objective:not([hidden])) .hud-top {
+  top: 10.4rem;
+  padding: 0.25rem 1.2rem;
+}
+
+.hud:has(.objective:not([hidden])) .hud-top .timer {
+  font-size: 1.5rem;
+}
+
+.zone {
+  padding: 0.25em 1.1em;
+  background: var(--panel);
+  border: 1px solid currentColor;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.25em;
+}
+
+.zone.safe {
+  color: #39ff14;
+}
+
+.zone.danger {
+  color: var(--danger);
+  animation: zone-blink 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes zone-blink {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+.crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 8px rgba(0, 240, 255, 0.8);
+  transform: translate(-50%, -50%);
+}
+
+.lock-prompt {
+  position: absolute;
+  top: 62%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.8rem 2rem;
+  background: var(--panel);
+  border: 1px solid var(--cyan);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-shadow: 0 0 6px #000;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.lock-prompt small {
+  color: var(--muted);
+}
+
+/* Éclair plein écran : onde de choc lancée ou joueur étourdi. */
+.fx-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fx-flash.shock {
+  background: radial-gradient(ellipse at center, transparent 35%, rgba(0, 240, 255, 0.5) 100%);
+  animation: fx-pulse 0.3s ease-out;
+}
+
+.fx-flash.stun {
+  background: radial-gradient(ellipse at center, rgba(255, 246, 160, 0.15) 0%, rgba(255, 255, 255, 0.75) 100%);
+  animation: fx-pulse 0.6s ease-out;
+}
+
+@keyframes fx-pulse {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }

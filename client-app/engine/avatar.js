@@ -161,6 +161,13 @@ export function createAvatar({ color, name, isSelf }) {
       ring.position.y = 0.04 - root.position.y;
       if (marker) marker.position.y = 3.2 + Math.sin(time * 4) * 0.1;
     },
+    // Vue à la première personne : le corps, le pseudo et le repère du joueur local sont
+    // masqués pour ne pas gêner sa vue ; seul l'anneau au sol reste visible.
+    setFirstPerson(enabled) {
+      model.visible = !enabled;
+      label.visible = !enabled;
+      if (marker) marker.visible = !enabled;
+    },
     dispose() {
       disposeObject(root);
     },

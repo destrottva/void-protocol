@@ -40,7 +40,7 @@ client-app/                  Application de bureau
     storage.js               Accès à `localStorage`
     snapshots.js             Mise en tampon et horloge de lecture des états reçus
     audio.js                 Sons synthétisés (Web Audio API)
-    input.js                 Clavier et souris
+    input.js                 Clavier, souris et regard (PointerLock)
   engine/
     three.js                 Point d'import unique de Three.js
     shapes.js                Les 4 formes holographiques (scène 3D et HUD)
@@ -102,6 +102,11 @@ versionnés. À la racine, le fichier `render.yaml` décrit l'hébergement du se
     le mouvement est prolongé 50 ms au plus ;
   - l'avatar pivote progressivement vers sa direction (interpolation d'angle) et la cadence
     de marche est lissée.
+- Vue à la première personne (mini-jeux qui déclarent `firstPerson`, aujourd'hui
+  « Protocoles Holographiques ») : la caméra est placée aux yeux du joueur local (1,62 de haut,
+  champ de vision de 78°). **La position vient du serveur, sans prédiction, avec le même retard de
+  100 ms** que les autres avatars ; seul le regard est local et immédiat. Les autres mini-jeux
+  gardent la caméra fixe en plongée.
 - Three.js reste en **0.181** : les versions récentes ont retiré `PCFSoftShadowMap`
   (ombres douces).
 - `PLAYER_COLORS` (`server/config.js`) et la liste de `client-app/ui/colors.js` doivent
@@ -285,10 +290,13 @@ puis documenté ici.
   `server/minigames/GameManager.js`.
 - Client : `{ id, controlsHint, createScene(setup) }`. `createScene` renvoie
   `{ group, update(delta, time), isOverGround(x, z) }`.
-  `update(delta, time, game)` reçoit `game`, l'état propre au mini-jeu de l'image affichée
-  (même retard que les avatars), ou `null`. Options : `pushStyle: 'electric'` (éclairs à la
-  poussée), `hud(game)` → `{ shape, color, label, text, seconds }` ou `null` (objectif du
-  HUD) et `setDebug(enabled)`.
+  `createScene(setup, { camera })` reçoit aussi la caméra du moteur (pour des éléments qui lui
+  font face). `update(delta, time, game)` reçoit `game`, l'état propre au mini-jeu de l'image affichée
+  (même retard que les avatars), ou `null`. Options : `firstPerson: true` (vue à la première
+  personne : le client envoie `yaw`, verrouille la souris, masque l'avatar local), `pushStyle:
+  'electric'` (éclairs à la poussée), `hud(game, self)` → `{ shape, color, label, text, seconds,
+  zone }` ou `null` (objectif du HUD ; `self` : position `{ x, z }` du joueur local, `zone` vaut
+  `'safe'` ou `'danger'`) et `setDebug(enabled)`.
   Enregistrement : table `MINI_GAMES` de `client-app/minigames/GameManager.js` (tous les
   mini-jeux affichables, y compris ceux de debug).
 
@@ -321,12 +329,42 @@ puis documenté ici.
   départagés par le **nombre d'éliminations causées**, puis ex æquo. Seul, la manche s'arrête
   à l'élimination du joueur.
 - Pas de bouton « Simuler fin de manche ».
+- **Vue à la première personne** (caméra FPS), dès le compte à rebours :
+  - La souris est verrouillée (`PointerLock`) et oriente le regard (sensibilité fixe, bornée
+    par événement : au verrouillage, la souris peut livrer un déplacement parasite). Les
+    déplacements `ZQSD` / flèches sont relatifs au regard, `Espace` saute. Le client envoie le
+    regard (`yaw`) avec ses entrées ; **le serveur oriente l'avatar vers `yaw`**, donc la
+    poussée part exactement dans la direction du regard (à l'horizontale ; la hauteur du regard
+    n'a pas d'effet). Les bots, sans `yaw`, gardent des entrées dans le repère du monde.
+  - L'avatar local n'a plus de corps, de pseudo ni de repère visibles (seul l'anneau au sol
+    reste) ; les adversaires sont affichés en entier. Étourdi, le joueur voit la caméra
+    s'abaisser et pencher.
+  - Échap (ou la perte de la fenêtre) libère la souris : un admin voit alors le panneau de
+    debug, les autres une invite « Cliquez pour contrôler la caméra ». Un clic sur la scène
+    reprend la souris. Si le navigateur refuse le verrouillage au départ, l'invite s'affiche.
+  - Éliminé, le joueur passe en **caméra spectateur** orbitale au-dessus de l'arène (souris
+    rendue ; `E` ou clic change de vue). À la fin de la manche, le verrou de la souris est
+    rendu et la caméra repasse à la vue par défaut (champ de vision de 45°) pour le tableau
+    des scores et le mini-jeu suivant.
+  - Retour visuel : réticule au centre, éclair bleu plein écran à la poussée, éclair blanc
+    quand le joueur est étourdi.
+- **Lisibilité à hauteur d'homme** : plus d'hologramme au-dessus de chaque dalle. Chaque dalle
+  porte sa forme gravée à plat, une bordure néon épaisse et un mur de lumière (visible de
+  l'extérieur seulement) à la couleur de sa forme ; les murs des dalles sûres (celles de la forme
+  cible) sont bien plus hauts, repérables de loin. Les dalles condamnées clignotent en rouge et
+  tremblent pendant la dernière seconde. L'hologramme géant du centre fait toujours face à la
+  caméra.
+- **HUD** : en haut de l'écran, grande forme cible (icône, nom, couleur) avec le décompte
+  3-2-1, puis « Chute des dalles ! » ; un indicateur discret « ZONE SÛRE » / « DANGER » indique
+  si le joueur est au-dessus d'une dalle qui restera (simple affichage de l'état reçu : une dalle
+  de la forme cible soutient la position selon les mêmes zones d'appui que le serveur).
 - Bots : après 0,3 à 0,9 s, rejoignent la dalle-cible libre la plus proche (10 % d'erreur),
   contournent les trous, poussent un adversaire à portée toutes les 1,2 à 3 s.
 
 ### Debug de la map (admin)
 
-Touche Échap pendant une manche, pour un admin uniquement :
+Touche Échap pendant une manche, pour un admin uniquement (en vue à la première personne,
+Échap libère d'abord la souris, ce qui ouvre le panneau ; un second Échap le ferme) :
 - affichage local (le client ne décide de rien) : indices des dalles (0 à 80) et leur forme,
   zones d'appui, cylindres de collision des avatars ;
 - actions serveur (`game:debug`, refusées hors admin et hors manche en cours) : `pause` /
@@ -370,7 +408,7 @@ Pour `room:create`, `room:join` et `room:rejoin`, la réussite renvoie
 | `tournament:ready` | C → S | aucune | Se déclarer prêt (écran des règles uniquement) |
 | `tournament:replay` | C → S | aucune | Revenir au lobby depuis le podium (hôte) |
 | `game:simulateEnd` | C → S | aucune | Terminer la manche en cours (hôte) |
-| `game:input` | C → S | `{ x, z, jump, action }` | Entrées du joueur, sans accusé, envoyées à chaque changement. `x`, `z` entre -1 et 1 (`z` positif vers la caméra), `jump` et `action` booléens |
+| `game:input` | C → S | `{ x, z, jump, action, yaw? }` | Entrées du joueur, sans accusé, envoyées à chaque changement. `x`, `z` entre -1 et 1, `jump` et `action` booléens. Sans `yaw`, `x`, `z` sont dans le repère du monde (`z` positif vers la caméra fixe). Avec `yaw` (radians, direction du regard dans le repère de `ry` : l'avant est `(sin yaw, cos yaw)`), `x` > 0 va à droite du regard et `z` > 0 en arrière ; le serveur oriente alors l'avatar vers `yaw`. `yaw` n'est renvoyé qu'au plus toutes les 33 ms |
 
 Limite de débit par connexion : 20 requêtes en rafale puis 10 par seconde ; 90 `game:input`
 par seconde ; `admin:login` : 5 essais en rafale puis 1 toutes les 5 s.

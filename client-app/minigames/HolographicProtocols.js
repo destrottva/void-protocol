@@ -1,5 +1,7 @@
 // Scène de « Protocoles Holographiques » : une grille de 9x9 dalles métalliques suspendue
-// dans le vide, chacune surmontée d'un hologramme de sa forme.
+// dans le vide, vue à la première personne. Chaque dalle porte sa forme gravée à plat et un
+// mur de lumière à sa couleur, lisibles de loin à hauteur d'homme ; la dalle sûre se
+// reconnaît à son mur plus haut. Un hologramme géant de la forme cible flotte au centre.
 //
 // La scène n'invente rien : elle affiche l'état `game` reçu du serveur
 // ({ wave, stage, stageMs, target, paused, tiles }) et anime les dalles en conséquence.
@@ -11,11 +13,12 @@ import { SHAPES } from '../engine/shapes.js';
 
 const TEXTURE_SIZE = 256;
 const SLAB_THICKNESS = 0.5;
-const HOLO_HEIGHT = 1.9;
-const HOLO_SIZE = 0.6;
-const HOLO_TILT = 0.85;
-const GIANT_HEIGHT = 7.4;
-const GIANT_SIZE = 2.1;
+const SYMBOL_SIZE = 0.78;
+const FENCE_HEIGHT = 1.1;
+const FENCE_SAFE_BOOST = 1;
+const RIM_THICKNESS = 0.16;
+const GIANT_HEIGHT = 7.6;
+const GIANT_SIZE = 2.4;
 const FALL_GRAVITY = 22;
 const RISE_DEPTH = 14;
 const WARNING_MS = 1000;
@@ -79,9 +82,24 @@ function createShapeGeometry(id) {
     else shape.lineTo(x, y);
   });
   shape.closePath();
-  const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: false });
-  geometry.translate(0, 0, -0.05);
-  return geometry;
+  return new THREE.ShapeGeometry(shape);
+}
+
+// Dégradé vertical du mur de lumière : intense au pied, transparent au sommet.
+function createFenceTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 8;
+  canvas.height = 64;
+  const context = canvas.getContext('2d');
+  const gradient = context.createLinearGradient(0, 64, 0, 0);
+  gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  gradient.addColorStop(0.35, 'rgba(255, 255, 255, 0.55)');
+  gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 8, 64);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 function createLabelSprite() {
@@ -114,7 +132,7 @@ function drawLabel(sprite, text, caption) {
   sprite.material.map.needsUpdate = true;
 }
 
-function createScene(setup) {
+function createScene(setup, { camera = null } = {}) {
   const { grid, pitch, tileHalf, supportHalf, shapes } = setup;
   const durations = {
     idle: setup.firstWaveMs / 1000,
@@ -135,41 +153,35 @@ function createScene(setup) {
   // Ordre des faces d'un cube : +x, -x, +y (dessus), -y, +z, -z.
   const slabMaterials = [hull, hull, deck, hull, hull, hull];
   const slabGeometry = new THREE.BoxGeometry(tileHalf * 2, SLAB_THICKNESS, tileHalf * 2);
-  const rimAlongX = new THREE.BoxGeometry(tileHalf * 2, 0.07, 0.07);
-  const rimAlongZ = new THREE.BoxGeometry(0.07, 0.07, tileHalf * 2);
-  const ringGeometry = new THREE.RingGeometry(0.5, 0.62, 32);
-  const beamGeometry = new THREE.CylinderGeometry(0.5, 0.18, HOLO_HEIGHT, 16, 1, true);
+  const rimAlongX = new THREE.BoxGeometry(tileHalf * 2, RIM_THICKNESS, RIM_THICKNESS);
+  const rimAlongZ = new THREE.BoxGeometry(RIM_THICKNESS, RIM_THICKNESS, tileHalf * 2);
+  const fenceGeometry = new THREE.BoxGeometry(tileHalf * 2, FENCE_HEIGHT, tileHalf * 2);
+  fenceGeometry.translate(0, FENCE_HEIGHT / 2, 0);
+  const fenceTexture = createFenceTexture();
+  const hiddenMaterial = new THREE.MeshBasicMaterial({ visible: false });
 
   const fills = shapes.map((id) => ({
     geometry: createShapeGeometry(id),
     material: new THREE.MeshBasicMaterial({
       color: SHAPES[id].color,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.9,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
       toneMapped: false,
     }),
     lines: new THREE.LineBasicMaterial({ color: '#ffffff', toneMapped: false }),
-    beam: new THREE.MeshBasicMaterial({
-      color: SHAPES[id].color,
-      transparent: true,
-      opacity: 0.1,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      toneMapped: false,
-    }),
   }));
   for (const fill of fills) {
     fill.edges = new THREE.EdgesGeometry(fill.geometry, 20);
     // L'hologramme géant est plus translucide pour ne pas masquer l'arène.
     fill.giantMaterial = fill.material.clone();
-    fill.giantMaterial.opacity = 0.45;
+    fill.giantMaterial.opacity = 0.5;
   }
 
-  // Une dalle : la plaque (qui tombe) et son hologramme (qui reste en place).
+  // Une dalle : la plaque, sa bordure, son mur de lumière et sa forme (le tout tombe avec
+  // la plaque).
   const tiles = [];
   for (let index = 0; index < grid * grid; index += 1) {
     const root = new THREE.Group();
@@ -186,41 +198,57 @@ function createScene(setup) {
     const rimMaterial = new THREE.MeshBasicMaterial({ color: '#00f0ff', toneMapped: false });
     for (const side of [-1, 1]) {
       const alongX = new THREE.Mesh(rimAlongX, rimMaterial);
-      alongX.position.set(0, 0.01, side * (tileHalf - 0.035));
+      alongX.position.set(0, RIM_THICKNESS / 2 - 0.02, side * (tileHalf - RIM_THICKNESS / 2));
       const alongZ = new THREE.Mesh(rimAlongZ, rimMaterial);
-      alongZ.position.set(side * (tileHalf - 0.035), 0.01, 0);
+      alongZ.position.set(side * (tileHalf - RIM_THICKNESS / 2), RIM_THICKNESS / 2 - 0.02, 0);
       slab.add(alongX, alongZ);
     }
-    const ring = new THREE.Mesh(ringGeometry, rimMaterial);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.03;
-    slab.add(ring);
 
-    const holo = new THREE.Group();
-    holo.position.y = HOLO_HEIGHT;
-    const tilt = new THREE.Group();
-    tilt.rotation.x = -HOLO_TILT;
-    holo.add(tilt);
-    const fill = new THREE.Mesh(fills[0].geometry, fills[0].material);
-    const edges = new THREE.LineSegments(fills[0].edges, fills[0].lines);
-    tilt.add(fill, edges);
-    const beam = new THREE.Mesh(beamGeometry, fills[0].beam);
-    beam.position.y = -HOLO_HEIGHT / 2;
-    holo.add(beam);
-    holo.visible = false;
-    root.add(holo);
+    const fenceMaterial = new THREE.MeshBasicMaterial({
+      map: fenceTexture,
+      color: '#00f0ff',
+      transparent: true,
+      opacity: 0.75,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      // Faces extérieures seulement : de l'intérieur de la dalle, le mur ne gêne pas la vue.
+      side: THREE.FrontSide,
+      toneMapped: false,
+    });
+    // Ordre des faces d'un cube : +x, -x, +y, -y, +z, -z ; seuls les 4 côtés sont visibles.
+    const fence = new THREE.Mesh(fenceGeometry, [
+      fenceMaterial,
+      fenceMaterial,
+      hiddenMaterial,
+      hiddenMaterial,
+      fenceMaterial,
+      fenceMaterial,
+    ]);
+    slab.add(fence);
+
+    // Forme gravée à plat sur la dalle (le haut de la forme pointe vers -z).
+    const symbol = new THREE.Group();
+    symbol.rotation.x = -Math.PI / 2;
+    symbol.position.y = 0.04;
+    const symbolFill = new THREE.Mesh(fills[0].geometry, fills[0].material);
+    const symbolEdges = new THREE.LineSegments(fills[0].edges, fills[0].lines);
+    symbolEdges.position.z = 0.01;
+    symbol.add(symbolFill, symbolEdges);
+    symbol.visible = false;
+    slab.add(symbol);
 
     tiles.push({
       index,
       root,
       slab,
       rimMaterial,
-      holo,
-      fill,
-      edges,
-      beam,
+      fenceMaterial,
+      fence,
+      symbol,
+      symbolFill,
+      symbolEdges,
       shape: -1,
-      holoAge: 0,
+      appearAge: 0,
       solid: true,
       shattered: false,
       label: null,
@@ -232,7 +260,6 @@ function createScene(setup) {
   const giant = new THREE.Group();
   giant.position.y = GIANT_HEIGHT;
   const giantTilt = new THREE.Group();
-  giantTilt.rotation.x = -HOLO_TILT;
   giant.add(giantTilt);
   const giantFill = new THREE.Mesh(fills[0].geometry, fills[0].giantMaterial);
   const giantEdges = new THREE.LineSegments(fills[0].edges, fills[0].lines);
@@ -389,24 +416,24 @@ function createScene(setup) {
     clock = Math.min(clock, durations[game.stage]);
   }
 
-  function showHolo(tile, shapeIndex, visible, time, isTarget, warning) {
-    tile.holo.visible = visible;
-    if (!visible) return;
-    if (tile.shape !== shapeIndex) {
+  // Forme gravée et mur de lumière d'une dalle. Le mur des dalles sûres est plus haut.
+  function showSymbol(tile, shapeIndex, visible, time, isSafe, warning) {
+    tile.symbol.visible = visible;
+    const appear = easeOutCubic(clamp01(tile.appearAge / 0.4));
+    if (visible && tile.shape !== shapeIndex) {
       tile.shape = shapeIndex;
-      tile.holoAge = 0;
+      tile.appearAge = 0;
       const fill = fills[shapeIndex];
-      tile.fill.geometry = fill.geometry;
-      tile.fill.material = fill.material;
-      tile.edges.geometry = fill.edges;
-      tile.edges.material = fill.lines;
-      tile.beam.material = fill.beam;
+      tile.symbolFill.geometry = fill.geometry;
+      tile.symbolFill.material = fill.material;
+      tile.symbolEdges.geometry = fill.edges;
+      tile.symbolEdges.material = fill.lines;
     }
-    const appear = easeOutCubic(clamp01(tile.holoAge / 0.4));
-    const pulseScale = isTarget ? 1 + Math.sin(time * 7) * 0.08 : 1;
-    const warn = warning ? 1 - 0.25 * warning : 1;
-    tile.holo.scale.setScalar(HOLO_SIZE * appear * pulseScale * warn);
-    tile.holo.position.y = HOLO_HEIGHT + Math.sin(time * 2.2 + tile.index) * 0.08;
+    tile.symbol.scale.setScalar(SYMBOL_SIZE * (visible ? appear : 1));
+    tile.fence.visible = true;
+    const boost = isSafe ? FENCE_SAFE_BOOST * (1 + 0.15 * Math.sin(time * 6)) : 0;
+    const base = shapeIndex >= 0 ? 0.22 : 0.15;
+    tile.fence.scale.y = Math.max(0.05, (base + boost) * (visible ? appear : 1) * (1 - 0.3 * warning));
   }
 
   function updateTiles(game, delta, time) {
@@ -430,11 +457,12 @@ function createScene(setup) {
       const fallen =
         (stage === 'fall' || stage === 'rise') && (vanishing || (shapeIndex >= 0 && !isTarget));
       if (shapeIndex >= 0) tile.shattered = false;
-      tile.holoAge += delta;
+      tile.appearAge += delta;
 
       // Couleur du pourtour : celle de la forme, rouge clignotant avant la chute.
       const shapeColor = shapeIndex >= 0 ? SHAPES[shapes[shapeIndex]].color : '#00f0ff';
       tile.rimMaterial.color.set(shapeColor);
+      const isSafeTile = isTarget && stage !== 'idle';
       const doomed = warning > 0 && shapeIndex >= 0 && !isTarget;
       if (doomed) {
         tile.rimMaterial.color.lerp(DANGER_COLOR, 0.5 + 0.5 * Math.sin(time * 28));
@@ -480,7 +508,8 @@ function createScene(setup) {
       tile.solid = solid;
       solidGrid[tile.index] = solid;
 
-      showHolo(tile, shapeIndex, shapeIndex >= 0 && !fallen, time, isTarget && stage !== 'idle', warning);
+      tile.fenceMaterial.color.copy(tile.rimMaterial.color);
+      showSymbol(tile, shapeIndex, shapeIndex >= 0 && !fallen, time, isSafeTile, warning);
 
       if (debugOn && tile.label) {
         const key = `${shapeIndex}:${code}`;
@@ -513,6 +542,31 @@ function createScene(setup) {
     pulseMaterial.opacity = game.stage === 'announce' ? 0.15 + 0.5 * beat : 0;
   }
 
+  // « safe » si une dalle qui reste au-dessus du vide soutient la position (avant la première
+  // vague : n'importe quelle dalle ; ensuite : une dalle portant la forme cible), « danger »
+  // sinon. Mêmes zones d'appui que le serveur.
+  function zoneAt(game, x, z) {
+    const column = Math.round(x / pitch + offset);
+    const row = Math.round(z / pitch + offset);
+    for (let r = row - 1; r <= row + 1; r += 1) {
+      for (let c = column - 1; c <= column + 1; c += 1) {
+        if (r < 0 || c < 0 || r >= grid || c >= grid) continue;
+        const index = r * grid + c;
+        const code = game.tiles[index];
+        const holds = game.stage === 'idle' ? code === '.' : code === String(game.target);
+        if (!holds) continue;
+        const tile = tiles[index];
+        if (
+          Math.abs(x - tile.root.position.x) <= supportHalf &&
+          Math.abs(z - tile.root.position.z) <= supportHalf
+        ) {
+          return 'safe';
+        }
+      }
+    }
+    return 'danger';
+  }
+
   return {
     group,
 
@@ -521,12 +575,16 @@ function createScene(setup) {
         lastGame = game;
         syncClock(game, delta);
         if (game.wave !== lastWave) {
-          for (const tile of tiles) tile.holoAge = 0;
+          for (const tile of tiles) tile.appearAge = 0;
         }
         lastWave = game.wave;
         lastStage = game.stage;
         updateTiles(game, delta, time);
         updateGiant(game, time);
+        // L'hologramme géant fait toujours face à la caméra (autour de l'axe vertical).
+        if (camera) {
+          giant.rotation.y = Math.atan2(camera.position.x - giant.position.x, camera.position.z - giant.position.z);
+        }
       }
 
       for (const effect of effects) {
@@ -560,14 +618,16 @@ function createScene(setup) {
       return false;
     },
 
-    // Information affichée dans le HUD : la forme cible et le décompte.
-    hud(game) {
+    // Information affichée dans le HUD : la forme cible, le décompte et la zone du joueur
+    // (self : sa position { x, z }, ou null). C'est un simple affichage de l'état reçu.
+    hud(game, self = null) {
       if (!game) return null;
       const seconds = Math.ceil(game.stageMs / 1000);
-      if (game.stage === 'idle') return { shape: null, text: 'Première vague dans', seconds };
+      const zone = self ? zoneAt(game, self.x, self.z) : null;
+      if (game.stage === 'idle') return { shape: null, text: 'Première vague dans', seconds, zone };
       if (game.target < 0) return null;
       const id = shapes[game.target];
-      const base = { shape: id, color: SHAPES[id].color, label: SHAPES[id].label };
+      const base = { shape: id, color: SHAPES[id].color, label: SHAPES[id].label, zone };
       if (game.stage === 'announce') return { ...base, text: 'Forme cible', seconds };
       if (game.stage === 'fall') return { ...base, text: 'Chute des dalles !', seconds: null };
       return { ...base, text: 'Nouvelle vague…', seconds: null };
@@ -584,7 +644,9 @@ function createScene(setup) {
 
 export default Object.freeze({
   id: 'holographic-protocols',
-  controlsHint: 'ZQSD / flèches : bouger · Espace : sauter · E / clic : onde de choc',
+  controlsHint: 'ZQSD / flèches : bouger · Souris : regarder · Espace : sauter · E / clic : onde de choc',
+  // Vue à la première personne : la caméra est celle du joueur et son avatar est masqué.
+  firstPerson: true,
   pushStyle: 'electric',
   createScene,
 });
