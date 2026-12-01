@@ -68,6 +68,7 @@ const ui = createUI({
   onForceEnd: () => ask('game:forceEnd'),
   onReturnToLobby: () => ask('tournament:returnToLobby'),
   onDeveloperLogin: (key) => loginDeveloper(key, { manual: true }),
+  onToggleDebug: () => ui.showDebugPanel(!ui.isDebugPanelOpen()),
   onDebugAction: (action) => ask('game:debug', { action }),
   onDebugOverlay: (enabled) => gameManager.setDebug(enabled && isDeveloper),
   onToggleMute: () => ui.setMuted(audio.toggleMuted()),
@@ -83,6 +84,7 @@ const input = createInput({
   },
   onActionPress: cycleSpectatorView,
   onLockChange: refreshHud,
+  onPointerLost: openEscapeMenu,
   onZoom: (zoomed) => {
     if (zoomed) audio.play('zoom');
     refreshHud();
@@ -120,12 +122,29 @@ async function loginDeveloper(key, { manual = false } = {}) {
   }
 }
 
-// Échap : panneau de debug de la manche, réservé au mode développeur.
+// Échap : menu de l'Admin (en jeu) ; à défaut, panneau de debug de la manche, réservé au
+// mode développeur. Quand la souris est capturée, le premier Échap ne fait que la libérer :
+// `onPointerLost` ouvre alors le menu.
 window.addEventListener('keydown', (event) => {
-  if (event.code !== 'Escape' || event.repeat || !isDeveloper || !isRoundPhase()) return;
+  if (event.code !== 'Escape' || event.repeat || input.locked) return;
+  if (ui.isDebugPanelOpen()) {
+    ui.showDebugPanel(false);
+    event.preventDefault();
+    return;
+  }
+  if (ui.toggleAdminMenu()) {
+    event.preventDefault();
+    return;
+  }
+  if (!isDeveloper || !isRoundPhase()) return;
   event.preventDefault();
-  ui.showDebugPanel(!ui.isDebugPanelOpen());
+  ui.showDebugPanel(true);
 });
+
+function openEscapeMenu() {
+  if (ui.openAdminMenu()) return;
+  if (isDeveloper && isRoundPhase()) ui.showDebugPanel(true);
+}
 
 function isRoundPhase() {
   return phase?.phase === 'countdown' || phase?.phase === 'playing';

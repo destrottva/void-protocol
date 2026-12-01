@@ -2,12 +2,13 @@
 // cercle au-dessus du vide et tournées vers le centre, chacune avec ses deux murets
 // d'énergie.
 //
-// Chaque plateforme a son repère local : x vers la droite d'un joueur tourné vers le centre,
-// z vers l'extérieur du cercle (l'arrière), y vers le haut, 0 sur le plancher. Les joueurs
-// sont simulés dans ce repère, où murets et bords sont alignés sur les axes.
+// Chaque plateforme est un trapèze (étroit côté centre, large à l'arrière) taillé pour que
+// deux voisines se juxtaposent quand elles se touchent. Elle a son repère local : x vers la
+// droite d'un joueur tourné vers le centre, z vers l'extérieur du cercle (l'arrière), y vers
+// le haut, 0 sur le plancher. Les joueurs sont simulés dans ce repère, où murets et bords
+// sont alignés sur les axes.
 
 export const PLATFORM = Object.freeze({
-  halfWidth: 4,
   halfDepth: 3,
   thickness: 0.6,
   // Distance minimale entre le centre d'un joueur et le bord (parois invisibles).
@@ -26,25 +27,59 @@ export const COVER = Object.freeze({
 // Position de départ dans le repère de la plateforme.
 export const SPAWN = Object.freeze({ x: 0, z: 0.5 });
 
-// Rayon minimal du cercle au départ, et écart visé entre les centres de deux plateformes
-// voisines.
-const MIN_RADIUS = 14;
-const NEIGHBOUR_SPACING = 16;
-
-// Rapprochement des plateformes : le cercle se resserre pendant la manche.
+// Rapprochement des plateformes : elles avancent sans s'arrêter jusqu'à se toucher.
 export const APPROACH = Object.freeze({
-  // Rayon d'un duel : environ 10 d'un bord à l'autre entre deux plateformes opposées.
-  duelRadius: 8,
-  // Écart minimal entre les centres de deux plateformes voisines encore en jeu.
-  minSpacing: 9.5,
+  // Distance parcourue avant le contact (le rayon de départ dépasse celui du contact de cette valeur).
+  travel: 6,
   // Vitesse de rapprochement du rayon (unités par seconde), puis gain par joueur éliminé.
   speed: 0.1,
   speedPerElimination: 0.12,
 });
 
+// Disque central : il apparaît quelque temps après le contact des plateformes, puis grandit.
+export const DISK = Object.freeze({
+  delayS: 2,
+  growS: 2,
+});
+
+// Nombre minimal de secteurs du polygone formé par les plateformes.
+const MIN_SIDES = 5;
+// Distance du centre au bord avant du trou central, au moins.
+const MIN_HOLE = 5;
+// Largeur minimale du bord avant d'une plateforme (demi-largeur).
+const MIN_HALF_FRONT = 3.6;
+const EPSILON = 1e-6;
+
+// Forme commune à toutes les plateformes d'une manche de count joueurs.
+export function shapeFor(count) {
+  const sides = Math.max(MIN_SIDES, count);
+  const theta = Math.PI / sides;
+  const tan = Math.tan(theta);
+  const hole = Math.max(MIN_HOLE, MIN_HALF_FRONT / tan);
+  const touchRadius = hole + PLATFORM.halfDepth;
+  return {
+    sides,
+    tan,
+    cos: Math.cos(theta),
+    halfDepth: PLATFORM.halfDepth,
+    halfFront: hole * tan,
+    halfBack: (hole + 2 * PLATFORM.halfDepth) * tan,
+    hole,
+    touchRadius,
+    diskRadius: hole / Math.cos(theta),
+    // Vrai quand les plateformes voisines se jouxtent réellement au contact.
+    ringClosed: count === sides,
+    startRadius: touchRadius + APPROACH.travel,
+  };
+}
+
+// Demi-largeur du trapèze à la profondeur z de son repère.
+export function halfWidthAt(shape, z) {
+  return (shape.touchRadius + z) * shape.tan;
+}
+
 export function arenaRadius(count) {
-  if (count < 2) return MIN_RADIUS;
-  return Math.max(MIN_RADIUS, NEIGHBOUR_SPACING / (2 * Math.sin(Math.PI / count)));
+  return shapeFor(count).startRadius;
 }
 
 // Une plateforme par propriétaire, dans l'ordre donné. angle est aussi le lacet d'un joueur
@@ -73,9 +108,9 @@ export function createCovers(platformCount) {
   });
 }
 
-// Limites du centre d'un joueur sur sa plateforme.
-export function boundsAt() {
-  const x = PLATFORM.halfWidth - PLATFORM.margin;
+// Limites du rectangle où le centre d'un joueur est toujours sur sa plateforme.
+export function boundsAt(shape) {
+  const x = shape.halfFront - PLATFORM.margin;
   const z = PLATFORM.halfDepth - PLATFORM.margin;
   return { minX: -x, maxX: x, minZ: -z, maxZ: z };
 }
@@ -86,63 +121,26 @@ export function placePlatform(platform, radius) {
   platform.z = Math.cos(platform.angle) * radius;
 }
 
-// Rayon que le cercle peut atteindre au plus près, d'après les angles des plateformes encore
-// en jeu : celui d'un duel, ou davantage pour que deux voisines gardent leur écart. null
-// quand il reste moins de deux plateformes (le cercle ne bouge plus).
-export function closestRadius(angles) {
-  if (angles.length < 2) return null;
-  const sorted = [...angles].sort((a, b) => a - b);
-  let smallest = Infinity;
-  sorted.forEach((angle, index) => {
-    const next = index + 1 < sorted.length ? sorted[index + 1] : sorted[0] + Math.PI * 2;
-    smallest = Math.min(smallest, next - angle);
-  });
-  const spacing = APPROACH.minSpacing / (2 * Math.sin(Math.min(smallest, Math.PI) / 2));
-  return Math.max(APPROACH.duelRadius, spacing);
+// Vrai quand le point local (x, z) est dans le trapèze, élargi de slack.
+export function inTrapezoid(shape, x, z, slack = 0) {
+  return Math.abs(z) <= shape.halfDepth + slack && Math.abs(x) <= halfWidthAt(shape, z) + slack;
 }
 
-// Ponts : quand les plateformes se touchent, une passerelle relie chaque plateforme à sa
-// voisine (centre à centre, sous le plancher des plateformes) et ferme l'anneau. Elle se
-// déploie depuis les deux plateformes pendant deployS secondes.
-export const BRIDGE = Object.freeze({
-  halfWidth: 1.5,
-  deployS: 3,
-});
-
-// Couples de plateformes voisines reliés par un pont : un seul pont pour un duel, un anneau
-// complet à partir de 3 plateformes, rien quand on est seul.
-export function bridgeLinks(count) {
-  if (count < 2) return [];
-  if (count === 2) return [[0, 1]];
-  return Array.from({ length: count }, (_, index) => [index, (index + 1) % count]);
-}
-
-// Vrai quand le centre d'un joueur peut se tenir en (x, z) (repère du monde) : sur une
-// plateforme (hors marge du bord) ou sur un pont déployé à la fraction extension (0 à 1).
-// Tout le reste est interdit : on ne tombe jamais dans le vide.
-export function isWalkable(platforms, links, extension, x, z) {
-  const bounds = boundsAt();
+// Vrai quand le centre d'un joueur peut se tenir en (x, z) (repère du monde). ring :
+// { linked, disk } : les plateformes se touchent (leurs parois latérales tombent si l'anneau
+// est fermé) et le disque central a grandi de la fraction disk (0 à 1 : à 1, les parois
+// avant tombent aussi). Tout le reste est interdit : on ne tombe jamais dans le vide.
+export function isWalkable(shape, platforms, ring, x, z) {
+  const side = ring.linked && shape.ringClosed ? 0 : PLATFORM.margin / shape.cos;
+  const front = ring.disk >= 1 ? 0 : PLATFORM.margin;
   for (const platform of platforms) {
     const local = toLocal(platform, { x, y: 0, z });
-    if (local.x >= bounds.minX && local.x <= bounds.maxX && local.z >= bounds.minZ && local.z <= bounds.maxZ) {
-      return true;
-    }
+    if (local.z > shape.halfDepth - PLATFORM.margin + EPSILON || local.z < -shape.halfDepth + front - EPSILON) continue;
+    if (Math.abs(local.x) <= halfWidthAt(shape, local.z) - side + EPSILON) return true;
   }
-  if (extension <= 0) return false;
-  const reach = Math.min(1, extension) / 2;
-  const half = BRIDGE.halfWidth - PLATFORM.margin;
-  for (const [from, to] of links) {
-    const a = platforms[from];
-    const b = platforms[to];
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const length = Math.hypot(dx, dz);
-    if (length < 1e-6) continue;
-    const along = ((x - a.x) * dx + (z - a.z) * dz) / (length * length);
-    const side = ((x - a.x) * dz - (z - a.z) * dx) / length;
-    if (Math.abs(side) > half) continue;
-    if (along >= 0 && along <= reach) return true;
-    if (along >= 1 - reach && along <= 1) return true;
+  if (ring.disk > 0) {
+    const reach = shape.diskRadius * Math.min(1, ring.disk) - (shape.ringClosed ? 0 : PLATFORM.margin);
+    if (Math.hypot(x, z) <= reach + EPSILON) return true;
   }
   return false;
 }

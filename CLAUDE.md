@@ -280,10 +280,15 @@ message refusé est remis dans le champ de saisie.
   - dans le salon ou en partie : exclure un joueur ou un bot (jamais soi-même), transférer le
     rôle à un autre humain connecté ;
   - pendant un tournoi : forcer la fin de la manche, renvoyer tout le monde au salon.
-- **Menu Admin en jeu** (`ui/admin.js`) : bouton doré discret, visible par le seul Admin des
-  règles au podium. Il propose « Terminer la manche » (pendant le compte à rebours ou la
-  manche), « Retour au lobby » et « Exclure » pour chaque autre joueur, bots compris. Chaque
-  action demande un second clic ; `Échap` ou un clic à côté ferme le menu.
+- **Menu Admin en jeu** (`ui/admin.js`) : s'ouvre avec la touche `Échap`, au centre de
+  l'écran, pour le seul Admin, des règles au podium (plus de bouton dans la barre d'outils).
+  En vue subjective, le premier `Échap` libère la souris et ouvre le menu (`onPointerLost`
+  de `core/input.js`). Il propose « Terminer la manche » (pendant le compte à rebours ou la
+  manche), « Retour au lobby », « Exclure » pour chaque autre joueur, bots compris, et, en mode
+  développeur pendant une manche, « Panneau de debug ». Chaque action destructive demande un
+  second clic ; `Échap`, la croix ou un clic à côté ferme le menu (un clic dans le jeu
+  recapture la souris). Hors Admin, `Échap` ne fait que libérer la souris (et ouvre le panneau
+  de debug en mode développeur).
 - Un joueur exclu reçoit `room:kicked` et revient à l'accueil avec un message. L'exclusion
   vaut un départ volontaire. Rien ne l'empêche de rejoindre à nouveau le salon.
 - Le rôle d'Admin est sans rapport avec le mode développeur.
@@ -418,8 +423,8 @@ Deux modules les appliquent, dans `server/minigames/shared/` :
 | `avatarPhysics.js` | Plateforme en vue plongeante | rayon 0,55, hauteur 1,8 ; 8 unités par seconde | Poussée ; un joueur en train de tomber dans le vide ne gêne plus personne |
 | `boxPhysics.js` | Obstacles (boîtes alignées sur les axes) | rayon 0,5, hauteur 1,9, ou 1,1 accroupi ; vitesse fixée par le mini-jeu | Contre le décor, l'avatar occupe un carré de 1 de côté ; se relever exige de la place au-dessus de la tête ; lancer de rayon pour les tirs |
 
-Dans « Bombardement Orbital », chaque joueur part seul sur sa plateforme ; une fois les ponts
-déployés (voir « Anneau de ponts »), les avatars se rencontrent et sont des cylindres solides.
+Dans « Bombardement Orbital », chaque joueur part seul sur sa plateforme ; une fois les parois
+retirées (voir « Anneau et disque central »), les avatars se rencontrent et sont des cylindres solides.
 
 ### Classements et points
 
@@ -793,11 +798,11 @@ vide. Manche classique de **120 s**.
 **Arène** (`OrbitalArena.js`)
 
 - Autant de plateformes que de participants (de 1 à 8), une par joueur, tirée au sort, en
-  cercle et tournées vers le centre. Rayon de départ du cercle : 14, ou davantage pour que
-  les centres de deux voisines restent à 16 l'un de l'autre (environ 21 à 8 joueurs) ; il
-  diminue ensuite (voir « Rapprochement des plateformes »).
-- Plateforme de 8 de large, 6 de profondeur, 0,6 d'épaisseur. Des parois invisibles
-  retiennent le centre du joueur à 0,5 du bord : on ne tombe pas.
+  cercle et tournées vers le centre. Chaque plateforme est un **trapèze** de 6 de profondeur et
+  0,6 d'épaisseur, étroit côté centre et large à l'arrière, taillé (`shapeFor`) pour que deux
+  voisines se jouxtent au contact : polygone de `max(5, joueurs)` côtés, trou central de
+  rayon `max(5, 3,6 / tan(π/côtés))`. Rayon de contact = trou + 3 ; rayon de départ = contact + 6.
+- Des parois invisibles retiennent le centre du joueur à 0,5 du bord : on ne tombe pas.
 - Deux murets d'énergie par plateforme (1,8 de large, 1,1 de haut, 0,35 d'épaisseur), côté
   centre, à 2,3 de part et d'autre de l'axe. Un muret encaisse **2 impacts** puis éclate ; un
   Super Tir en compte 2. Il arrête aussi les orbes de son propriétaire, qui l'abîment.
@@ -862,28 +867,34 @@ vide. Manche classique de **120 s**.
 
 **Rapprochement des plateformes** (remplace toute mort subite)
 
-- Dès le « GO », le rayon du cercle diminue de `0,1 + 0,12 × (joueurs éliminés)` unité par
-  seconde : plus il y a d'éliminations, plus on se rapproche vite. Rien ne bouge avant le
-  « GO », ni quand il reste moins de 2 plateformes (seul, l'arène reste fixe).
-- Le rayon s'arrête à `max(8, 9,5 / (2 sin(écart minimal / 2)))` entre les plateformes encore
-  debout : 8 en duel, soit **10** entre les bords qui se font face, et jamais moins de 9,5 entre
-  les centres de deux voisines.
+- Dès le « GO », les plateformes **avancent sans jamais s'arrêter** vers le centre : le rayon
+  du cercle diminue de `0,1 + 0,12 × (joueurs éliminés)` unité par seconde, jusqu'au contact.
+  Rien ne bouge avant le « GO », ni quand il reste moins de 2 joueurs en vie (seul, l'arène
+  reste fixe).
 - Les murets avancent avec leur plateforme et restent en place jusqu'à leur destruction par les impacts.
 - La plateforme d'un joueur éliminé ou déconnecté reste visible, atténuée, et praticable : seuls
   ses murets disparaissent.
 - Les bots suivent le déplacement (position des plateformes lue dans `game.radius`).
 
-**Anneau de ponts** (`OrbitalArena.js`, `BRIDGE`)
+**Anneau et disque central** (`OrbitalArena.js`, `APPROACH`, `DISK`)
 
-- Quand le rayon atteint son minimum (les plateformes se touchent), des **ponts** se déploient
-  pendant **3 s**, depuis les deux plateformes voisines vers le milieu : un seul pont en duel,
-  un anneau complet de ponts à partir de 3 plateformes, aucun seul. Un pont relie les centres
-  de deux plateformes voisines, sur 3 de large (bandes praticables de 2 entre les parois).
-- Dès lors, on marche sur **toutes** les plateformes (celles des éliminés comprises) et sur les
-  ponts déployés pour chasser les autres joueurs. Les parois invisibles suivent la
-  silhouette praticable : on ne tombe jamais dans le vide.
+- Au contact (événement `ringLink`), les plateformes sont jointives. À 5 joueurs et plus
+  (`ringClosed`), les **parois invisibles latérales se retirent** : on marche d'une
+  plateforme à l'autre sur tout l'anneau, celles des éliminés comprises. En dessous de 5
+  joueurs, les plateformes ne se jouxtent pas et seules les parois avant tombent (disque).
+- 2 s après le contact (événement `diskOpen`), un **disque central** apparaît et grandit
+  pendant 2 s jusqu'à `diskRadius` : une fois complet, les **parois invisibles avant**
+  des plateformes tombent aussi. Le joueur se promène alors partout sur le rond, sans jamais
+  tomber dans le vide.
 - Les avatars sont des cylindres solides entre eux (aucune poussée). Les murets de chaque
-  plateforme restent des obstacles ; les orbes et boucliers sont inchangés.
+  plateforme restent des obstacles ; les orbes (le disque les arrête) et boucliers sont
+  inchangés.
+
+**Alerte d'orbe** (client)
+
+- Quand une orbe adverse en vol se dirige vers le joueur local (trajectoire balistique sur
+  1,2 s qui passe à moins de 1,3 de lui), la vue joue une fois le son `orbWarning` (deux notes
+  aiguës) pour lever le bouclier à temps. C'est un son seulement, le serveur n'envoie rien.
 
 **Éliminations et déconnexions** (une exclusion compte comme un départ)
 
@@ -1095,6 +1106,8 @@ propre orbe est en main), `capturedFrom` (identifiant du propriétaire de l'orbe
 | `orbHit` | `playerId` (touché), `by`, `damage` (1 ou 2), `hp` (restants), `super` | `orbital-bombardment` |
 | `orbImpact` | `orbId`, `x`, `y`, `z`, `surface` : `platform`, `cover` ou `void` | `orbital-bombardment` |
 | `coverHit` | `index` (muret), `hp` (restants, 0 : détruit) | `orbital-bombardment` |
+| `ringLink` | aucune (les plateformes se touchent) | `orbital-bombardment` |
+| `diskOpen` | aucune (le disque central commence à apparaître) | `orbital-bombardment` |
 | `orbReturn` | `playerId` (propriétaire qui retrouve son orbe après un vol ou une capture) | `orbital-bombardment` |
 | `dash` | `playerId` | `unstable-core` |
 | `leap` | `playerId` | `unstable-core` |
@@ -1120,19 +1133,21 @@ encore de forme), `v` (dalle tombée qui se désintègre) ou `-` (dalle disparue
 `setup` : `{ grid, pitch, tileHalf, supportHalf, shapes, announceMs, fallMs, riseMs,
 firstWaveMs }`.
 
-`game` pour `orbital-bombardment` : `{ radius, standing, covers, bridges, orbs }`, où `bridges`
-est le déploiement des ponts (0 à 1, 0 tant que les plateformes ne se touchent pas) et `radius` est le
-rayon courant du cercle des plateformes (de `setup.radius` vers `setup.minRadius`),
-`standing` dit pour chaque plateforme (dans l'ordre de `setup.platforms`) si elle tient
-encore (`false` : elle est tombée), `covers` les points restants de chaque muret (0 à 2, dans
-l'ordre de `setup.covers`) et `orbs` les seules orbes en vol :
+`game` pour `orbital-bombardment` : `{ radius, standing, covers, linked, disk, orbs }`, où `linked`
+dit que les plateformes se touchent, `disk` est la taille du disque central (0 à 1, 0 tant qu'il
+n'est pas apparu) et `radius` le rayon courant du cercle des plateformes (de `setup.radius`
+vers `setup.minRadius`), `standing` dit pour chaque plateforme (dans l'ordre de
+`setup.platforms`) si elle tient encore (`false` : elle est tombée), `covers` les points restants de
+chaque muret (0 à 2, dans l'ordre de `setup.covers`) et `orbs` les seules orbes en vol :
 `[{ id, owner, thrower, x, y, z, vx, vy, vz, super, state }]`. `id` est le numéro de la
 plateforme du propriétaire et `state` vaut `flying`, `pending` (impact en suspens) ou
-`deflected`. Son `setup` : `{ radius, halfWidth, halfDepth, platforms: [{ owner, angle, x,
-z }], covers: [{ platform, x0, x1, y0, y1, z0, z1 }], orb: { radius, gravity }, chargeMs,
-hitPoints, eyeHeight, shield: { radius, height, halfAngle, durationMs, perfectMs },
-minRadius, bridges: { links: [[plateforme, plateforme]], halfWidth } }`, `radius` étant le rayon de départ, les murets étant décrits dans le repère de leur plateforme
-(x vers la droite d'un joueur tourné vers le centre, z vers l'extérieur).
+`deflected`. Son `setup` : `{ radius, minRadius, shape: { halfFront, halfBack, halfDepth, hole,
+touchRadius, diskRadius, ringClosed }, platforms: [{ owner, angle, x, z }], covers: [{ platform,
+x0, x1, y0, y1, z0, z1 }], orb: { radius, gravity }, chargeMs, hitPoints, eyeHeight, shield:
+{ radius, height, halfAngle, durationMs, perfectMs } }`, `radius` étant le rayon de départ,
+`halfFront` / `halfBack` les demi-largeurs du trapèze côté centre et à l'arrière, et les murets
+étant décrits dans le repère de leur plateforme (x vers la droite d'un joueur tourné vers le
+centre, z vers l'extérieur).
 
 Champs de joueur ajoutés par `unstable-core` : `pitch`, `carrier` (porte le Noyau),
 `cooldown` (dash ou bond), `bursting` (en plein dash ou bond), `immune` (invulnérabilité de

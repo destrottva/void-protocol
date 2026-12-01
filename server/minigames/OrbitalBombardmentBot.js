@@ -167,6 +167,8 @@ class OrbitalPilot {
   #scenery(game) {
     return {
       platforms: this.#platforms,
+      shape: this.#setup.shape,
+      disk: game.disk * this.#setup.shape.diskRadius,
       covers: this.#setup.covers,
       isStanding: (cover) => game.covers[cover] > 0,
     };
@@ -278,7 +280,7 @@ class OrbitalPilot {
       side = { x: -side.x, z: -side.z };
     }
     // Sans place de ce côté, l'autre.
-    const bounds = boundsAt();
+    const bounds = boundsAt(this.#setup.shape);
     if (Math.abs(position.x + side.x * 1.5) > bounds.maxX) side = { x: -side.x, z: -side.z };
     return side;
   }
@@ -384,7 +386,7 @@ class OrbitalPilot {
 
   // Déplacement habituel : de point en point sur la plateforme (repère de la plateforme).
   #wander(self, dt) {
-    const bounds = boundsAt();
+    const bounds = boundsAt(this.#setup.shape);
     this.#strafeTimer -= dt;
     if (!this.#strafe || this.#strafeTimer <= 0) {
       this.#strafeTimer = this.#between(STRAFE_S);

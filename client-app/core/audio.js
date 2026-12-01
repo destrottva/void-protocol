@@ -225,6 +225,11 @@ export function createAudio() {
       tone({ from: 420, to: 55, duration: 0.34, type: 'square', volume: 0.35 * v });
       noise({ from: 3200, to: 200, duration: 0.3, volume: 0.65 * v });
     },
+    // Une orbe adverse arrive sur le joueur : deux notes aiguës, pour lever le bouclier à temps.
+    orbWarning: (v) => {
+      tone({ from: 1320, duration: 0.09, type: 'square', volume: 0.3 * v });
+      tone({ from: 1760, duration: 0.12, type: 'square', volume: 0.3 * v, delay: 0.11 });
+    },
     shield: (v) => {
       tone({ from: 240, to: 720, duration: 0.2, type: 'sine', volume: 0.4 * v });
       noise({ from: 900, to: 3200, duration: 0.18, volume: 0.2 * v });

@@ -223,8 +223,7 @@ function createPlatform(platform, color, seed, setup, dot) {
   const body = new THREE.Group();
   group.add(body);
 
-  const width = setup.halfWidth * 2;
-  const depth = setup.halfDepth * 2;
+  const { halfFront, halfBack, halfDepth } = setup.shape;
   const textures = createPlateTextures(color, seed);
   const top = new THREE.MeshStandardMaterial({
     map: textures.map,
@@ -235,28 +234,45 @@ function createPlatform(platform, color, seed, setup, dot) {
     metalness: 0.55,
   });
   const hull = new THREE.MeshStandardMaterial({ color: '#1c2233', roughness: 0.5, metalness: 0.75 });
-  // Ordre des faces d'une boîte : +x, -x, +y, -y, +z, -z.
-  const slab = new THREE.Mesh(
-    new THREE.BoxGeometry(width, SLAB_THICKNESS, depth),
-    [hull, hull, top, hull, hull, hull],
-  );
-  slab.position.y = -SLAB_THICKNESS / 2;
+  // Trapèze extrudé : étroit côté centre (z négatif), large à l'arrière. Les faces du dessus
+  // et du dessous (groupe 0) portent la texture, les flancs (groupe 1) la coque.
+  const outline = new THREE.Shape();
+  outline.moveTo(-halfFront, halfDepth);
+  outline.lineTo(halfFront, halfDepth);
+  outline.lineTo(halfBack, -halfDepth);
+  outline.lineTo(-halfBack, -halfDepth);
+  outline.closePath();
+  const geometry = new THREE.ExtrudeGeometry(outline, { depth: SLAB_THICKNESS, bevelEnabled: false });
+  const uv = geometry.attributes.uv;
+  const position = geometry.attributes.position;
+  for (let index = 0; index < uv.count; index += 1) {
+    uv.setXY(index, position.getX(index) / (halfBack * 2) + 0.5, position.getY(index) / (halfDepth * 2) + 0.5);
+  }
+  // Le dessin est dans le plan (x, y) : il se couche, y devient -z et l'épaisseur monte.
+  geometry.rotateX(-Math.PI / 2);
+  geometry.translate(0, -SLAB_THICKNESS, 0);
+  const slab = new THREE.Mesh(geometry, [top, hull]);
   slab.receiveShadow = true;
   body.add(slab);
 
   const neon = new THREE.MeshBasicMaterial({ color, toneMapped: false });
-  for (const [sizeX, sizeZ, x, z] of [
-    [width + 0.1, 0.1, 0, -setup.halfDepth],
-    [width + 0.1, 0.1, 0, setup.halfDepth],
-    [0.1, depth + 0.1, -setup.halfWidth, 0],
-    [0.1, depth + 0.1, setup.halfWidth, 0],
-  ]) {
+  // Contour néon : quatre arêtes, de bout en bout (dessus et dessous).
+  const corners = [
+    [-halfFront, -halfDepth],
+    [halfFront, -halfDepth],
+    [halfBack, halfDepth],
+    [-halfBack, halfDepth],
+  ];
+  corners.forEach(([ax, az], index) => {
+    const [bx, bz] = corners[(index + 1) % corners.length];
+    const length = Math.hypot(bx - ax, bz - az) + 0.1;
     for (const y of [-0.03, -SLAB_THICKNESS]) {
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(sizeX, 0.08, sizeZ), neon);
-      edge.position.set(x, y, z);
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, length), neon);
+      edge.position.set((ax + bx) / 2, y, (az + bz) / 2);
+      edge.rotation.y = Math.atan2(bx - ax, bz - az);
       body.add(edge);
     }
-  }
+  });
 
   // Sustentation : un réacteur sous la plateforme et sa lueur.
   const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.55, 1, 24, 1, true), hull);
@@ -441,74 +457,40 @@ function createDebris(radius) {
   };
 }
 
-// Ponts : une passerelle par couple de plateformes voisines, qui se déploie depuis les deux
-// plateformes (deux demi-segments) quand elles se touchent.
-const BRIDGE_THICKNESS = 0.3;
-const BRIDGE_TOP = -0.03;
+// Disque central : il apparaît au milieu quand les plateformes se touchent et grandit pour
+// combler le trou, de sorte qu'on circule partout sur un rond.
+const DISK_THICKNESS = 0.35;
+const DISK_TOP = 0.02;
 
-function createBridges(setup) {
-  const links = setup.bridges?.links ?? [];
-  const halfWidth = setup.bridges?.halfWidth ?? 1.5;
+function createDisk(setup) {
+  const radius = setup.shape.diskRadius;
   const group = new THREE.Group();
-  const hull = new THREE.MeshStandardMaterial({ color: '#232b40', roughness: 0.5, metalness: 0.7 });
+  const hull = new THREE.MeshStandardMaterial({ color: '#1d2740', roughness: 0.45, metalness: 0.75 });
   const lane = new THREE.MeshBasicMaterial({ color: '#6ff4ff', toneMapped: false });
-  const geometry = new THREE.BoxGeometry(halfWidth * 2, BRIDGE_THICKNESS, 1);
-  const laneGeometry = new THREE.BoxGeometry(0.12, 0.02, 1);
-  const segments = links.flatMap(([from, to]) =>
-    [
-      { from, to },
-      { from: to, to: from },
-    ].map((ends) => {
-      const mesh = new THREE.Mesh(geometry, hull);
-      mesh.receiveShadow = true;
-      const stripe = new THREE.Mesh(laneGeometry, lane);
-      stripe.position.y = BRIDGE_THICKNESS / 2 + 0.011;
-      mesh.add(stripe);
-      mesh.visible = false;
-      group.add(mesh);
-      return { ...ends, mesh };
-    }),
-  );
-
+  const slab = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, DISK_THICKNESS, 64), hull);
+  slab.position.y = DISK_TOP - DISK_THICKNESS / 2;
+  slab.receiveShadow = true;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.06, 6, 96), lane);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = DISK_TOP;
+  const rings = [0.35, 0.65].map((fraction) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(radius * fraction, 0.03, 6, 80), lane);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = DISK_TOP + 0.005;
+    return ring;
+  });
+  const geometries = [slab.geometry, rim.geometry, ...rings.map((ring) => ring.geometry)];
+  group.add(slab, rim, ...rings);
+  group.visible = false;
   return {
     group,
-    // positions : [{ x, z }] des plateformes ; extension : 0 à 1.
-    update(positions, extension) {
-      for (const { from, to, mesh } of segments) {
-        const a = positions[from];
-        const b = positions[to];
-        const length = Math.hypot(b.x - a.x, b.z - a.z);
-        const reach = (Math.min(1, extension) * length) / 2;
-        mesh.visible = reach > 0.01;
-        if (!mesh.visible) continue;
-        const dx = (b.x - a.x) / length;
-        const dz = (b.z - a.z) / length;
-        mesh.scale.z = reach;
-        mesh.position.set(a.x + dx * (reach / 2), BRIDGE_TOP - BRIDGE_THICKNESS / 2, a.z + dz * (reach / 2));
-        mesh.rotation.y = Math.atan2(dx, dz);
-      }
-    },
-    // Vrai quand (x, z) est sur un pont déployé à la fraction extension.
-    covers(positions, extension, x, z, margin = 0) {
-      if (extension <= 0) return false;
-      const reach = Math.min(1, extension) / 2;
-      for (const [from, to] of links) {
-        const a = positions[from];
-        const b = positions[to];
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const length = Math.hypot(dx, dz);
-        if (length < 1e-6) continue;
-        const along = ((x - a.x) * dx + (z - a.z) * dz) / (length * length);
-        const side = ((x - a.x) * dz - (z - a.z) * dx) / length;
-        if (Math.abs(side) > halfWidth + margin) continue;
-        if ((along >= 0 && along <= reach) || (along >= 1 - reach && along <= 1)) return true;
-      }
-      return false;
+    // fraction : 0 (absent) à 1 (le trou est comblé).
+    update(fraction) {
+      group.visible = fraction > 0.001;
+      if (group.visible) group.scale.set(fraction, 1, fraction);
     },
     dispose() {
-      geometry.dispose();
-      laneGeometry.dispose();
+      for (const geometry of geometries) geometry.dispose();
       hull.dispose();
       lane.dispose();
     },
@@ -540,15 +522,10 @@ function createScene(setup, { players }) {
   const debris = createDebris(setup.radius);
   group.add(wreck.group, debris.group);
 
-  const bridges = createBridges(setup);
-  group.add(bridges.group);
+  const disk = createDisk(setup);
+  group.add(disk.group);
   let radius = setup.radius;
-  let extension = 0;
-  const positionsAt = () =>
-    platforms.map((platform) => ({
-      x: Math.sin(platform.data.angle) * radius,
-      z: Math.cos(platform.data.angle) * radius,
-    }));
+  let diskFraction = 0;
 
   // Aspect d'un muret selon ses points de résistance : intact, fissuré ou détruit.
   function dressCover(cover, health) {
@@ -582,7 +559,7 @@ function createScene(setup, { players }) {
 
       if (game) {
         radius = game.radius;
-        extension = game.bridges ?? 0;
+        diskFraction = game.disk ?? 0;
         covers.forEach((cover, index) => dressCover(cover, game.covers[index] ?? 0));
       }
       // Les plateformes restent toujours visibles et emportent leurs murets en avançant ;
@@ -600,7 +577,7 @@ function createScene(setup, { players }) {
         platform.glow.intensity = 22 * lit;
         platform.flame.material.opacity = (0.7 + Math.sin(time * 9 + platform.data.angle * 5) * 0.12) * lit;
       });
-      bridges.update(positionsAt(), extension);
+      disk.update(diskFraction);
       for (const cover of covers) {
         if (cover.health <= 0) continue;
         const flicker = cover.health === 1 && Math.sin(time * 31) > 0.7 ? 0.35 : 0;
@@ -610,18 +587,20 @@ function createScene(setup, { players }) {
     },
 
     isOverGround(x, z) {
+      const { diskRadius, touchRadius, halfDepth } = setup.shape;
+      const tan = (setup.shape.halfBack - setup.shape.halfFront) / (2 * halfDepth);
       const onPlatform = platforms.some((platform) => {
         const local = toLocal(platform, x, z);
-        return Math.abs(local.x) <= setup.halfWidth && Math.abs(local.z) <= setup.halfDepth;
+        return Math.abs(local.z) <= halfDepth && Math.abs(local.x) <= (touchRadius + local.z) * tan;
       });
-      return onPlatform || bridges.covers(positionsAt(), extension, x, z);
+      return onPlatform || Math.hypot(x, z) <= diskRadius * diskFraction;
     },
 
     // Les textures modèles ne sont pas attachées à la scène.
     dispose() {
       shieldTextures.intact.dispose();
       shieldTextures.cracked.dispose();
-      bridges.dispose();
+      disk.dispose();
       dot.dispose();
     },
   };

@@ -16,6 +16,12 @@ const CHEST_HEIGHT = 1.1;
 // Sous cette distance des yeux, les éclats rétrécissent, jusqu'à cette fraction.
 const NEAR_DISTANCE = 12;
 const NEAR_SCALE = 0.35;
+// Alerte d'orbe : horizon et pas d'échantillonnage de la trajectoire, zone dangereuse autour du joueur.
+const ALERT_HORIZON_S = 1.2;
+const ALERT_STEP_S = 0.05;
+const ALERT_RADIUS = 1.3;
+const ALERT_HEIGHT = 1.4;
+const BODY_CENTER = 0.9;
 const NEUTRAL_COLOR = '#7f8cad';
 const PARRY_COLOR = '#6ff4ff';
 
@@ -61,6 +67,35 @@ export function createOrbitalView({ setup, selfId, effects, readLook, players })
   let delayed = [];
   // Dernier lanceur de chaque orbe, pour la couleur de ses impacts.
   const throwers = new Map();
+  // Alerte sonore : numéros des orbes déjà signalées pendant leur vol, et sons en attente.
+  const warned = new Set();
+  let sounds = [];
+
+  // Vrai quand l'orbe, sur sa trajectoire des prochaines secondes, passe sur le joueur local.
+  function threatens(orb, self) {
+    for (let t = 0; t <= ALERT_HORIZON_S; t += ALERT_STEP_S) {
+      const x = orb.x + orb.vx * t;
+      const y = orb.y + orb.vy * t - (setup.orb.gravity * t * t) / 2;
+      const z = orb.z + orb.vz * t;
+      const dy = y - (self.y + BODY_CENTER);
+      if (Math.hypot(x - self.x, z - self.z) < ALERT_RADIUS && Math.abs(dy) < ALERT_HEIGHT) return true;
+    }
+    return false;
+  }
+
+  // Une seule alerte par orbe adverse dirigée vers le joueur, assez tôt pour lever le bouclier.
+  function warnOfOrbs(game) {
+    const flying = new Set();
+    for (const orb of game?.orbs ?? []) {
+      if (orb.state !== 'flying') continue;
+      flying.add(orb.id);
+      if (warned.has(orb.id) || orb.thrower === selfId) continue;
+      if (!latestSelf?.alive || !threatens(orb, latestSelf)) continue;
+      warned.add(orb.id);
+      sounds.push({ name: 'orbWarning', volume: orb.super ? 1 : 0.85 });
+    }
+    for (const id of warned) if (!flying.has(id)) warned.delete(id);
+  }
 
   function later(run) {
     delayed.push({ at: time + EFFECT_DELAY_S, run });
@@ -174,6 +209,14 @@ export function createOrbitalView({ setup, selfId, effects, readLook, players })
       latestSelf = state.players.find((player) => player.id === selfId) ?? null;
       immersed = Boolean(latestSelf?.alive);
       alive = new Set(state.players.filter((player) => player.alive).map((player) => player.id));
+      warnOfOrbs(latestGame);
+    },
+
+    // Sons en attente depuis le dernier appel : [{ name, volume }].
+    drainSounds() {
+      const pending = sounds;
+      sounds = [];
+      return pending;
     },
 
     // shown : états interpolés de l'image affichée ; fighters : avatars par joueur ;

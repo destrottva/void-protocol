@@ -12,10 +12,6 @@
 
   <main id="ui">
     <div class="toolbar">
-      <button type="button" id="btn-admin" class="small gold" aria-expanded="false" aria-controls="admin-menu" title="Commandes de l’Admin" hidden>
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/></svg>
-        Admin
-      </button>
       <button type="button" id="btn-leave" class="small danger" hidden>Quitter la partie</button>
       <button type="button" id="btn-keys" class="small" aria-expanded="false" aria-controls="keys-menu" title="Changer les touches">⌨ Touches</button>
       <button type="button" id="btn-fullscreen" class="small" title="F11">⛶ Plein écran</button>
@@ -282,11 +278,12 @@
     <!-- Menu de l'Admin : la classe panel empêche ses clics d'atteindre le jeu. -->
     <aside id="admin-menu" class="panel admin-menu" hidden>
       <header>
-        <strong>Commandes Admin</strong>
+        <strong>Menu Admin (Échap)</strong>
         <button type="button" id="btn-admin-close" class="link" aria-label="Fermer">✕</button>
       </header>
       <button type="button" id="btn-admin-end">Terminer la manche</button>
       <button type="button" id="btn-admin-lobby" class="danger">Retour au lobby (tous)</button>
+      <button type="button" id="btn-admin-debug" hidden>Panneau de debug</button>
       <span class="label">Exclure un joueur absent</span>
       <ul id="admin-players"></ul>
       <p id="admin-empty" class="waiting">Aucun autre joueur.</p>

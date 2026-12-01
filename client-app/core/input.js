@@ -76,6 +76,7 @@ export function createInput({
   onChange,
   onActionPress,
   onLockChange,
+  onPointerLost,
   onZoom,
   onScoreboard,
 }) {
@@ -292,7 +293,11 @@ export function createInput({
   });
 
   document.addEventListener('pointerlockchange', () => {
-    if (!isLocked()) dropButtons();
+    if (!isLocked()) {
+      dropButtons();
+      // Souris libérée en pleine vue subjective (Échap) : le jeu ouvre son menu.
+      if (firstPerson && enabled && document.hasFocus()) onPointerLost?.();
+    }
     onLockChange();
   });
 

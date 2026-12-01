@@ -1,7 +1,7 @@
 // Trajectoires et contacts des orbes de « Bombardement Orbital ». Le serveur s'en sert pour
 // juger les tirs, et le pilote des bots pour les anticiper et viser.
 
-import { PLATFORM, toLocal } from './OrbitalArena.js';
+import { PLATFORM, halfWidthAt, toLocal } from './OrbitalArena.js';
 import { rayCylinder, traceScenery } from './shared/boxPhysics.js';
 
 export const ORB = Object.freeze({
@@ -20,8 +20,8 @@ export const ORB = Object.freeze({
 
 // Volume englobant bien plus grand que l'arène, pour tester une boîte isolée.
 const EVERYWHERE = Object.freeze({ x0: -1e4, x1: 1e4, y0: -1e4, y1: 1e4, z0: -1e4, z1: 1e4 });
-// Distance horizontale maximale entre le centre d'une plateforme et un point de contact.
-const PLATFORM_REACH = Math.hypot(PLATFORM.halfWidth + ORB.radius, PLATFORM.halfDepth + ORB.radius);
+// Le trapèze d'une plateforme est approché par des tranches de cette profondeur.
+const SLICES = 8;
 
 // charge : fraction de la charge complète, de 0 à 1. Une charge complète fait un Super Tir.
 export function throwSpeed(charge) {
@@ -81,9 +81,10 @@ function boxContact(from, to, box) {
 
 // Premier élément du décor rencontré entre deux positions (repère du monde) :
 // { fraction, surface: 'cover' | 'platform', cover } (cover : indice du muret), ou null.
+// shape : forme des plateformes (voir shapeFor) ; disk : rayon du disque central (0 : absent) ;
 // covers : les murets (repère de leur plateforme) ; isStanding(indice) écarte les détruits ;
 // isUp(indice) écarte les plateformes tombées.
-export function sceneryContact(from, to, { platforms, covers, isStanding, isUp = () => true }) {
+export function sceneryContact(from, to, { shape, disk = 0, platforms, covers, isStanding, isUp = () => true }) {
   let first = null;
   const keep = (fraction, surface, cover) => {
     if (fraction !== null && (first === null || fraction < first.fraction)) {
@@ -91,26 +92,31 @@ export function sceneryContact(from, to, { platforms, covers, isStanding, isUp =
     }
   };
 
-  const slab = {
-    x0: -PLATFORM.halfWidth,
-    x1: PLATFORM.halfWidth,
-    y0: -PLATFORM.thickness,
-    y1: 0,
-    z0: -PLATFORM.halfDepth,
-    z1: PLATFORM.halfDepth,
-  };
+  const step = (2 * shape.halfDepth) / SLICES;
+  const slabs = Array.from({ length: SLICES }, (_, slice) => {
+    const z0 = -shape.halfDepth + slice * step;
+    const half = halfWidthAt(shape, z0 + step / 2);
+    return { x0: -half, x1: half, y0: -PLATFORM.thickness, y1: 0, z0, z1: z0 + step };
+  });
   // Une plateforme trop éloignée du segment ne peut pas être touchée.
-  const reach = PLATFORM_REACH + Math.hypot(to.x - from.x, to.z - from.z);
+  const platformReach = Math.hypot(shape.halfBack + ORB.radius, shape.halfDepth + ORB.radius);
+  const reach = platformReach + Math.hypot(to.x - from.x, to.z - from.z);
   platforms.forEach((platform, index) => {
     if (!isUp(index)) return;
     if (Math.hypot(from.x - platform.x, from.z - platform.z) > reach) return;
     const a = toLocal(platform, from);
     const b = toLocal(platform, to);
-    keep(boxContact(a, b, slab), 'platform', null);
+    for (const slab of slabs) keep(boxContact(a, b, slab), 'platform', null);
     for (let cover = index * 2; cover < index * 2 + 2; cover += 1) {
       if (isStanding(cover)) keep(boxContact(a, b, covers[cover]), 'cover', cover);
     }
   });
+  if (disk > 0) {
+    const path = segment(from, to);
+    const body = { x: 0, z: 0, y0: -PLATFORM.thickness - ORB.radius, y1: ORB.radius, radius: disk + ORB.radius };
+    const distance = path ? rayCylinder(path.origin, path.direction, body) : null;
+    if (distance !== null && distance <= path.length) keep(distance / path.length, 'platform', null);
+  }
   return first;
 }
 

@@ -527,8 +527,13 @@ export function createUI(handlers) {
     // État du mode développeur affiché à l'accueil ; sa perte referme le panneau de debug.
     setDeveloper(value, message = '') {
       $('developer-status').textContent = message;
+      adminMenu.setDeveloper(value);
       if (!value) api.showDebugPanel(false);
     },
+
+    // Menu Admin (touche Échap). Renvoie false quand le joueur n'est pas l'Admin.
+    toggleAdminMenu: () => adminMenu.toggle(),
+    openAdminMenu: () => adminMenu.open(),
 
     showDebugPanel(open) {
       $('debug-panel').hidden = !open;

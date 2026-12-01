@@ -7,19 +7,17 @@
 
 import {
   APPROACH,
-  BRIDGE,
   COVER,
-  PLATFORM,
+  DISK,
   SPAWN,
   aimDirection,
-  arenaRadius,
   boundsAt,
-  bridgeLinks,
-  closestRadius,
   createCovers,
   createPlatforms,
+  inTrapezoid,
   isWalkable,
   placePlatform,
+  shapeFor,
   toLocal,
   toWorld,
   turn,
@@ -135,15 +133,16 @@ class OrbitalRound {
   #coverHealth;
   #players = new Map();
   #orbs = [];
-  // Rayon de départ du cercle et rayon actuel.
+  // Forme des plateformes, rayon de départ du cercle et rayon actuel.
+  #shape;
   #startRadius;
   #radius;
   #standing;
-  // Ponts entre plateformes voisines, fraction de leur déploiement (0 à 1), et vrai une fois
-  // que les plateformes se sont touchées.
-  #links;
-  #bridge = 0;
-  #bridging = false;
+  // Anneau : vrai une fois les plateformes en contact, temps écoulé depuis, et fraction de
+  // croissance du disque central (0 à 1).
+  #linked = false;
+  #linkedFor = 0;
+  #disk = 0;
   #now = 0;
   #reverseOrder = false;
   #events = [];
@@ -152,10 +151,10 @@ class OrbitalRound {
   constructor(playerIds) {
     const owners = shuffle(playerIds);
     this.#platforms = createPlatforms(owners);
-    this.#startRadius = arenaRadius(owners.length);
+    this.#shape = shapeFor(owners.length);
+    this.#startRadius = this.#shape.startRadius;
     this.#radius = this.#startRadius;
     this.#standing = owners.map(() => true);
-    this.#links = bridgeLinks(owners.length);
     this.#covers = createCovers(owners.length);
     this.#coverHealth = this.#covers.map(() => COVER.health);
 
@@ -218,12 +217,18 @@ class OrbitalRound {
   getSetup() {
     return {
       radius: this.#startRadius,
-      minRadius: APPROACH.duelRadius,
-      halfWidth: PLATFORM.halfWidth,
-      halfDepth: PLATFORM.halfDepth,
+      minRadius: this.#shape.touchRadius,
+      shape: {
+        halfFront: this.#shape.halfFront,
+        halfBack: this.#shape.halfBack,
+        halfDepth: this.#shape.halfDepth,
+        hole: this.#shape.hole,
+        touchRadius: this.#shape.touchRadius,
+        diskRadius: this.#shape.diskRadius,
+        ringClosed: this.#shape.ringClosed,
+      },
       platforms: this.#platforms.map(({ owner, angle, x, z }) => ({ owner, angle, x, z })),
       covers: this.#covers.map((cover) => ({ ...cover })),
-      bridges: { links: this.#links.map((link) => [...link]), halfWidth: BRIDGE.halfWidth },
       orb: { radius: ORB.radius, gravity: ORB.gravity },
       chargeMs: RULES.chargeS * 1000,
       hitPoints: RULES.hitPoints,
@@ -311,7 +316,7 @@ class OrbitalRound {
     this.#eliminations = [];
     if (live !== false && timeMs > 0) {
       this.#approach(dt);
-      if (this.#bridging) this.#bridge = Math.min(1, this.#bridge + dt / BRIDGE.deployS);
+      this.#growDisk(dt);
     }
 
     // L'ordre de traitement alterne pour qu'aucun joueur ne soit favorisé.
@@ -369,7 +374,8 @@ class OrbitalRound {
     return {
       radius: round(this.#radius),
       standing: [...this.#standing],
-      bridges: round(this.#bridge),
+      linked: this.#linked,
+      disk: round(this.#disk),
       covers: [...this.#coverHealth],
       orbs: this.#orbs
         .filter((orb) => visible.has(orb.status))
@@ -394,20 +400,29 @@ class OrbitalRound {
     return this.#players.get(playerId)?.hp ?? 0;
   }
 
-  // Le cercle se resserre au fil du temps, plus vite à chaque élimination, jusqu'au plus près
-  // permis par les plateformes encore en jeu. Les murets avancent avec leur plateforme.
+  // Les plateformes avancent sans s'arrêter, plus vite à chaque élimination, jusqu'à se
+  // toucher. Les murets avancent avec leur plateforme. Seul, l'arène reste fixe.
   #approach(dt) {
-    const angles = [...this.#players.values()]
-      .filter((player) => player.alive)
-      .map((player) => this.#platforms[player.index].angle);
-    const closest = closestRadius(angles);
-    if (closest === null) return;
-    const dead = this.#players.size - angles.length;
+    if (this.#linked) return;
+    const alive = [...this.#players.values()].filter((player) => player.alive).length;
+    if (alive < 2) return;
+    const dead = this.#players.size - alive;
     const speed = APPROACH.speed + APPROACH.speedPerElimination * dead;
-    this.#radius = Math.max(closest, this.#radius - speed * dt);
+    this.#radius = Math.max(this.#shape.touchRadius, this.#radius - speed * dt);
     for (const platform of this.#platforms) placePlatform(platform, this.#radius);
-    // Les plateformes se touchent : les ponts se déploient et ferment l'anneau.
-    if (this.#radius <= closest + EPSILON) this.#bridging = true;
+    if (this.#radius <= this.#shape.touchRadius + EPSILON) {
+      this.#linked = true;
+      this.#events.push({ type: 'ringLink' });
+    }
+  }
+
+  // Une fois les plateformes en contact, le disque central apparaît puis grandit.
+  #growDisk(dt) {
+    if (!this.#linked || this.#disk >= 1) return;
+    this.#linkedFor += dt;
+    const before = this.#disk;
+    this.#disk = clamp((this.#linkedFor - DISK.delayS) / DISK.growS, 0, 1);
+    if (before === 0 && this.#disk > 0) this.#events.push({ type: 'diskOpen' });
   }
 
   #updateTimers(player, dt) {
@@ -440,16 +455,16 @@ class OrbitalRound {
   // Vrai quand un point du repère de la plateforme hôte du joueur est praticable.
   #isWalkableFor(player, x, z) {
     const world = toWorld(player.platform, { x, y: 0, z });
-    return isWalkable(this.#platforms, this.#links, this.#bridge, world.x, world.z);
+    return isWalkable(this.#shape, this.#platforms, { linked: this.#linked, disk: this.#disk }, world.x, world.z);
   }
 
-  // Les joueurs marchent sur toutes les plateformes et sur les ponts déployés, sans jamais
+  // Les joueurs marchent sur toutes les plateformes et sur le disque central, sans jamais
   // pouvoir tomber : le centre reste sur un terrain praticable (parois invisibles).
   #movePlayer(player, dt) {
     const { body } = player;
-    // Un pont ou une plateforme qui a bougé peut avoir laissé le joueur hors terrain.
+    // Une plateforme qui a bougé peut avoir laissé le joueur hors terrain.
     if (!this.#isWalkableFor(player, body.x, body.z)) {
-      const limits = boundsAt();
+      const limits = boundsAt(this.#shape);
       body.x = clamp(body.x, limits.minX, limits.maxX);
       body.z = clamp(body.z, limits.minZ, limits.maxZ);
     }
@@ -501,7 +516,7 @@ class OrbitalRound {
   #rehost(player) {
     const inside = (index, point) => {
       const local = toLocal(this.#platforms[index], point);
-      return Math.abs(local.x) <= PLATFORM.halfWidth && Math.abs(local.z) <= PLATFORM.halfDepth;
+      return inTrapezoid(this.#shape, local.x, local.z, EPSILON);
     };
     const world = toWorld(player.platform, player.body);
     if (inside(player.host, world)) return;
@@ -657,6 +672,8 @@ class OrbitalRound {
   // lanceur ne peut pas être touché, et une orbe traverse un joueur invulnérable.
   #firstContact(orb, from, to) {
     let first = sceneryContact(from, to, {
+      shape: this.#shape,
+      disk: this.#shape.diskRadius * this.#disk,
       platforms: this.#platforms,
       covers: this.#covers,
       isStanding: (cover) => this.#coverHealth[cover] > 0,
@@ -873,7 +890,7 @@ export default Object.freeze({
     'Clic gauche : lancer son orbe. Maintenez 1,2 s pour un Super Tir, deux fois plus violent.',
     'Clic droit ou E : bouclier. Au tout dernier instant, la parade parfaite capture l’orbe adverse.',
     '3 points de vie. Vos murets cèdent après 2 impacts.',
-    'Les plateformes se rapprochent peu à peu, plus vite à chaque élimination. Quand elles se touchent, des ponts se déploient et forment un anneau : on peut marcher sur toutes les plateformes, sans jamais tomber. Le dernier en vie gagne.',
+    'Les plateformes se rapprochent peu à peu, plus vite à chaque élimination. Quand elles se touchent, les parois latérales tombent et un disque central fait tomber celles de devant : on peut marcher partout sur l’anneau, sans jamais tomber. Le dernier en vie gagne.',
   ]),
   create(playerIds) {
     return new OrbitalRound(playerIds);
