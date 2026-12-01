@@ -337,8 +337,8 @@ puis documenté ici.
     poussée part exactement dans la direction du regard (à l'horizontale ; la hauteur du regard
     n'a pas d'effet). Les bots, sans `yaw`, gardent des entrées dans le repère du monde.
   - L'avatar local n'a plus de corps, de pseudo ni de repère visibles (seul l'anneau au sol
-    reste) ; les adversaires sont affichés en entier. Étourdi, le joueur voit la caméra
-    s'abaisser et pencher.
+    reste) ; les adversaires sont affichés en entier. Étourdi, la caméra s'abaisse,
+    comme celle d'un joueur couché.
   - Échap (ou la perte de la fenêtre) libère la souris : un admin voit alors le panneau de
     debug, les autres une invite « Cliquez pour contrôler la caméra ». Un clic sur la scène
     reprend la souris. Si le navigateur refuse le verrouillage au départ, l'invite s'affiche.
