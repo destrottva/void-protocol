@@ -840,8 +840,7 @@ vide. Manche classique de **120 s**.
 - Le rayon s'arrête à `max(8, 9,5 / (2 sin(écart minimal / 2)))` entre les plateformes encore
   debout : 8 en duel, soit **10** entre les bords qui se font face, et jamais moins de 9,5 entre
   les centres de deux voisines.
-- Quand le rayon a parcouru la moitié du chemin (`(départ + 8) / 2`), tous les murets restants
-  se désintègrent d'un coup (événement `coversVanish` : éclats, son, néons rouges 1,6 s).
+- Les murets avancent avec leur plateforme et restent en place jusqu'à leur destruction par les impacts.
 - La plateforme d'un joueur éliminé ou déconnecté tombe dans le vide : ses murets disparaissent
   et elle ne gêne plus aucun tir.
 - Les bots suivent le déplacement (position des plateformes lue dans `game.radius`).
@@ -984,7 +983,6 @@ propre orbe est en main), `capturedFrom` (identifiant du propriétaire de l'orbe
 | `orbImpact` | `orbId`, `x`, `y`, `z`, `surface` : `platform`, `cover` ou `void` | `orbital-bombardment` |
 | `coverHit` | `index` (muret), `hp` (restants, 0 : détruit) | `orbital-bombardment` |
 | `orbReturn` | `playerId` (propriétaire qui retrouve son orbe après un vol ou une capture) | `orbital-bombardment` |
-| `coversVanish` | aucune (tous les murets restants se désintègrent) | `orbital-bombardment` |
 
 `game` (propre au mini-jeu) pour `holographic-protocols` :
 `{ wave, stage, stageMs, target, paused, tiles }` où `stage` vaut `idle` (avant la première

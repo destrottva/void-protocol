@@ -254,12 +254,6 @@ export function createAudio() {
       tone({ from: 330, to: 990, duration: 0.16, type: 'sine', volume: 0.35 * v });
       tone({ from: 1320, duration: 0.14, type: 'triangle', volume: 0.22 * v, delay: 0.13 });
     },
-    // Disparition des murets : déflagration.
-    coversVanish: (v) => {
-      tone({ from: 160, to: 32, duration: 1.4, type: 'sawtooth', volume: 0.5 * v });
-      noise({ from: 2600, to: 60, duration: 1.3, volume: 0.75 * v });
-      tone({ from: 880, to: 440, duration: 0.6, type: 'square', volume: 0.22 * v });
-    },
     roundWin: (v) => {
       [523, 659, 784].forEach((frequency, index) => {
         tone({ from: frequency, duration: 0.2, type: 'triangle', volume: 0.5 * v, delay: index * 0.1 });

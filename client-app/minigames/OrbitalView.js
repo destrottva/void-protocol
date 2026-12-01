@@ -254,11 +254,6 @@ export function createOrbitalView({ setup, selfId, effects, readLook, players })
         }
       } else if (event.type === 'coverHit') {
         burstCover(event.index, event.hp === 0);
-      } else if (event.type === 'coversVanish') {
-        // Le dernier état reçu porte encore les murets qui vont se désintégrer.
-        (latestGame?.covers ?? []).forEach((hp, index) => {
-          if (hp > 0) burstCover(index, true);
-        });
       } else if (event.type === 'orbImpact') {
         showImpact(event);
       } else if (event.type === 'orbHit') {

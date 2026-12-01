@@ -8,14 +8,7 @@ import { createOrbitalView } from './OrbitalView.js';
 
 const SLAB_THICKNESS = 0.6;
 const NEUTRAL_COLOR = '#7f8cad';
-const ALERT_COLOR = '#ff3050';
 const CRACKED_COLOR = '#ffb25c';
-// Durée (secondes) du clignotement rouge des néons quand les murets disparaissent.
-const ALERT_S = 1.6;
-// Accélération (unités par seconde carrée) d'une plateforme qui tombe, et profondeur où elle
-// disparaît.
-const FALL_GRAVITY = 14;
-const FALL_DEPTH = -40;
 const TEXTURE_WIDTH = 512;
 const TEXTURE_HEIGHT = 384;
 
@@ -216,8 +209,8 @@ function createShieldTexture(cracked) {
 // Passage du repère du monde au repère d'une plateforme (x vers la droite d'un joueur tourné
 // vers le centre, z vers l'extérieur).
 function toLocal(platform, x, z) {
-  const cos = Math.cos(platform.angle);
-  const sin = Math.sin(platform.angle);
+  const cos = Math.cos(platform.data.angle);
+  const sin = Math.sin(platform.data.angle);
   const dx = x - platform.pos.x;
   const dz = z - platform.pos.z;
   return { x: dx * cos - dz * sin, z: dz * cos + dx * sin };
@@ -288,7 +281,7 @@ function createPlatform(platform, color, seed, setup, dot) {
   group.add(glow);
 
   const edgeColor = new THREE.Color(color);
-  return { data: platform, pos: { x: platform.x, z: platform.z }, group, body, top, neon, flame, glow, edgeColor, drop: 0, fallen: false };
+  return { data: platform, pos: { x: platform.x, z: platform.z }, group, body, top, neon, flame, glow, edgeColor, fallen: false };
 }
 
 // Muret d'énergie : champ translucide et socle émetteur.
@@ -473,10 +466,7 @@ function createScene(setup, { players }) {
   const debris = createDebris(setup.radius);
   group.add(wreck.group, debris.group);
 
-  let alertUntil = -1;
-  let lastTime = 0;
   let radius = setup.radius;
-  const alert = new THREE.Color(ALERT_COLOR);
 
   // Aspect d'un muret selon ses points de résistance : intact, fissuré ou détruit.
   function dressCover(cover, health) {
@@ -512,27 +502,18 @@ function createScene(setup, { players }) {
         radius = game.radius;
         covers.forEach((cover, index) => dressCover(cover, game.covers[index] ?? 0));
       }
-      // Quand les murets disparaissent, les néons virent au rouge par à-coups.
-      lastTime = time;
-      const flash = time < alertUntil ? (Math.sin(time * 16) + 1) / 2 : 0;
-
+      // Les plateformes restent toujours visibles et emportent leurs murets en avançant ;
+      // celle d'un joueur éliminé ou parti s'éteint, sans disparaître.
       platforms.forEach((platform, index) => {
         platform.pos.x = Math.sin(platform.data.angle) * radius;
         platform.pos.z = Math.cos(platform.data.angle) * radius;
         platform.group.position.x = platform.pos.x;
         platform.group.position.z = platform.pos.z;
-        // Une plateforme dont le joueur est éliminé ou parti tombe dans le vide.
-        if (game && game.standing[index] === false) platform.fallen = true;
-        if (platform.fallen) {
-          platform.drop += FALL_GRAVITY * delta;
-          platform.group.position.y -= platform.drop * delta;
-          platform.group.rotation.z += delta * 0.35 * (index % 2 === 0 ? 1 : -1);
-          platform.group.visible = platform.group.position.y > FALL_DEPTH;
-        }
-        const lit = 1;
-        platform.neon.color.copy(platform.edgeColor).lerp(alert, flash).multiplyScalar(lit);
+        platform.group.position.y = 0;
+        platform.fallen = Boolean(game) && game.standing[index] === false;
+        const lit = platform.fallen ? 0.25 : 1;
+        platform.neon.color.copy(platform.edgeColor).multiplyScalar(lit);
         platform.top.emissiveIntensity = (0.95 + Math.sin(time * 2.2) * 0.18) * lit;
-        // L'intensité tombe à zéro sans masquer la lumière, ce qui recompilerait les matériaux.
         platform.glow.intensity = 22 * lit;
         platform.flame.material.opacity = (0.7 + Math.sin(time * 9 + platform.data.angle * 5) * 0.12) * lit;
       });
@@ -544,13 +525,8 @@ function createScene(setup, { players }) {
       }
     },
 
-    handleEvent(event) {
-      if (event.type === 'coversVanish') alertUntil = lastTime + ALERT_S;
-    },
-
     isOverGround(x, z) {
       return platforms.some((platform) => {
-        if (platform.fallen) return false;
         const local = toLocal(platform, x, z);
         return Math.abs(local.x) <= setup.halfWidth && Math.abs(local.z) <= setup.halfDepth;
       });

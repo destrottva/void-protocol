@@ -127,13 +127,11 @@ class OrbitalRound {
   #coverHealth;
   #players = new Map();
   #orbs = [];
-  // Rayon de départ du cercle, rayon actuel et rayon où les murets disparaissent.
+  // Rayon de départ du cercle et rayon actuel.
   #startRadius;
   #radius;
-  #coverRadius;
   #standing;
   #now = 0;
-  #coversGone = false;
   #reverseOrder = false;
   #events = [];
   #eliminations = [];
@@ -143,7 +141,6 @@ class OrbitalRound {
     this.#platforms = createPlatforms(owners);
     this.#startRadius = arenaRadius(owners.length);
     this.#radius = this.#startRadius;
-    this.#coverRadius = (this.#startRadius + APPROACH.duelRadius) / 2;
     this.#standing = owners.map(() => true);
     this.#covers = createCovers(owners.length);
     this.#coverHealth = this.#covers.map(() => COVER.health);
@@ -376,7 +373,7 @@ class OrbitalRound {
   }
 
   // Le cercle se resserre au fil du temps, plus vite à chaque élimination, jusqu'au plus près
-  // permis par les plateformes encore en jeu. À mi-course, les murets disparaissent.
+  // permis par les plateformes encore en jeu. Les murets avancent avec leur plateforme.
   #approach(dt) {
     const angles = [...this.#players.values()]
       .filter((player) => player.alive)
@@ -387,12 +384,6 @@ class OrbitalRound {
     const speed = APPROACH.speed + APPROACH.speedPerElimination * dead;
     this.#radius = Math.max(closest, this.#radius - speed * dt);
     for (const platform of this.#platforms) placePlatform(platform, this.#radius);
-
-    if (!this.#coversGone && this.#radius <= this.#coverRadius) {
-      this.#coversGone = true;
-      this.#coverHealth.fill(0);
-      this.#events.push({ type: 'coversVanish' });
-    }
   }
 
   #updateTimers(player, dt) {
