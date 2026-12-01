@@ -1811,14 +1811,16 @@ kbd {
 /* Objectif de vague (forme cible et décompte). */
 .objective {
   position: absolute;
-  top: 8.9rem;
+  top: 0.8rem;
   left: 50%;
+  z-index: 2;
   display: flex;
   align-items: center;
-  gap: 1rem;
-  padding: 0.5rem 1.4rem;
+  gap: 1.4rem;
+  padding: 0.7rem 2rem;
   border: 1px solid var(--line);
-  border-bottom: 3px solid var(--shape, var(--cyan));
+  border-bottom: 4px solid var(--shape, var(--cyan));
+  box-shadow: 0 0 36px -8px var(--shape, transparent);
   border-radius: 14px;
   background: var(--glass-hud);
   text-shadow: 0 0 6px #000;
@@ -1826,8 +1828,8 @@ kbd {
 }
 
 .objective svg {
-  width: 4.6rem;
-  height: 4.6rem;
+  width: 6.4rem;
+  height: 6.4rem;
   fill: var(--shape, transparent);
   stroke: #fff;
   stroke-width: 0.08;
@@ -1837,7 +1839,7 @@ kbd {
 .objective div {
   display: flex;
   flex-direction: column;
-  min-width: 8rem;
+  min-width: 12rem;
 }
 
 .objective span {
@@ -1848,14 +1850,15 @@ kbd {
 }
 
 .objective strong {
-  font-size: 1.7rem;
+  color: var(--shape, #fff);
+  font-size: 2.6rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .objective b {
   min-width: 2ch;
-  font-size: 3.4rem;
+  font-size: 5rem;
   line-height: 1;
   text-align: center;
 }
@@ -2192,4 +2195,59 @@ kbd {
     opacity: 0;
     transform: translate(-50%, -50%) scale(0.92);
   }
+}
+
+/* Le bloc chrono descend sous l'objectif de vague quand celui-ci est affiché. */
+.hud:has(.objective:not([hidden])) .hud-top {
+  top: 10.6rem;
+  padding: 0.25rem 1.2rem 0.3rem;
+}
+
+.hud:has(.objective:not([hidden])) .hud-top .timer {
+  font-size: 1.5rem;
+}
+
+/* Zone sûre ou dangereuse sous les pieds du joueur. */
+.zone {
+  position: absolute;
+  bottom: 9.6rem;
+  left: 50%;
+  padding: 0.25em 1.1em;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: var(--glass-strong);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.25em;
+  transform: translateX(-50%);
+}
+
+.zone.safe {
+  color: #39ff14;
+}
+
+.zone.danger {
+  color: var(--danger);
+  animation: zone-blink 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes zone-blink {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+/* Joueur étourdi : l'écran blanchit. */
+.stun-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 246, 160, 0.15) 0%,
+    rgba(255, 255, 255, 0.78) 100%
+  );
+  opacity: 0;
+}
+
+.stun-flash.flash {
+  animation: damage 0.7s ease-out;
 }

@@ -70,6 +70,7 @@ client-app/                  Application de bureau
   minigames/                 Un module par mini-jeu + gestionnaire central
     GameManager.js           Gestionnaire central et affichage interpolé des avatars
     HolographicProtocols.js  Scène de « Protocoles Holographiques » : dalles et effets
+    HolographicView.js       Vue subjective de « Protocoles Holographiques » : caméra, HUD
     HangarEscape.js          Décor du hangar
     HangarTextures.js        Textures du hangar dessinées sur des canvas
     HangarLights.js          Éclairage du hangar : faisceaux, balises du sas, poussière
@@ -441,6 +442,14 @@ puis documenté ici.
    message reçu.
 4. **Documentation vivante** — Mettre à jour ce fichier dès qu'un mini-jeu ou un événement
    réseau est ajouté, modifié ou supprimé.
+5. **Mise en ligne** — Quand le propriétaire demande de mettre une version en ligne, les
+   modifications validées sont poussées **directement sur `master`**, sans pull request : Render
+   redéploie alors le serveur et GitHub publie le jeu (voir « Publication et mise à jour
+   automatiques »). La version `0.1.N` est numérotée toute seule : on ne la modifie pas à la main.
+   `master` avance en parallèle (d'autres sessions y fusionnent leur travail) : avant tout travail
+   à mettre en ligne, récupérer `origin/master` (`git fetch`) et repartir de lui, sans fusionner
+   une branche ancienne ni écraser le travail déjà présent. `SERVER_URL` doit viser le serveur en
+   ligne avant l'envoi.
 
 ## 5. Registre des mini-jeux
 
@@ -507,13 +516,14 @@ accesseur facultatif `charge` (0 à 1) pilote le son de charge. `controls` vaut
 `{ mouseAction, keyAction, canZoom, zoomSensitivity, shield? }` : ce qui déclenche `action`
 (clic gauche, touche `E`), le droit de zoomer, la sensibilité en zoom et, avec `shield`, le
 bouclier (clic droit ou `E`). `describeHud` renvoie `{ counter, statusOf(player), action,
-role, spectatorTitle, immersed, crosshair, zoomed, briefing, vitals?, duel? }`, avec
+role, spectatorTitle, immersed, crosshair, zoomed, briefing, vitals?, duel?, zone? }`, avec
 `action` = `{ label, cooldown }` ou `null`, `role` = `{ id, title }` ou `null`, `briefing` =
 `{ role, title, mission, blind }` ou `null`, `vitals` =
 `{ hp, maxHp, stamina, sprinting, boosted }` ou `null`, et `duel` =
 `{ hp, maxHp, charge, own: { held, color, status }, captured: { name, color } ou null,
-invulnerable }` ou `null`. `crosshair` vaut `orbital` pour le réticule qui s'ouvre avec la
-charge.
+invulnerable }` ou `null`, et `zone` = `'safe'`, `'danger'` ou `null` (indicateur « ZONE SÛRE »
+/ « DANGER » du HUD). `crosshair` vaut `orbital` pour le réticule qui s'ouvre avec la charge,
+`plain` pour le simple point.
 
 ### Protocoles Holographiques
 
@@ -535,7 +545,7 @@ charge.
 - Une dalle tombée n'est plus un appui ; marcher dans le vide ou être projeté hors d'une dalle
   élimine sous la hauteur -8 (au tick de la chute).
 - Poussée (`E` ou clic gauche) : onde de choc électrique, portée 2,6, cône de 70° de part et
-  d'autre du regard, recharge **2,5 s**. Un joueur touché est projeté d'environ 3,5 unités,
+  d'autre du regard (celui de la caméra, voir « Vue subjective »), recharge **2,5 s**. Un joueur touché est projeté d'environ 3,5 unités,
   couché et **étourdi 1 s** : ses entrées sont ignorées (les touches maintenues reprennent
   ensuite), il reste un cylindre solide. Un joueur étourdi ne peut pas être étourdi à
   nouveau. L'élimination est créditée au dernier pousseur pendant 4 s ; le crédit s'efface
@@ -544,6 +554,31 @@ charge.
   ex æquo, départagés par les éliminations), ou fin des 120 s : les survivants sont
   départagés par le **nombre d'éliminations causées**, puis ex æquo. Seul, la manche s'arrête
   à l'élimination du joueur.
+
+**Vue subjective** (`HolographicView.js`) : le mini-jeu se joue à la première personne.
+
+- Dès le compte à rebours, la caméra est aux yeux du joueur local (1,62 de haut, champ de
+  vision de 78°). Un clic capture la souris (`PointerLock`), `Échap` la libère ; l'invite
+  « Cliquez pour prendre le contrôle » s'affiche tant qu'elle ne l'est pas. La position suit
+  l'état du serveur (même retard de 100 ms que les autres avatars), le regard répond sans délai.
+- Le serveur reçoit le regard (`yaw`, `pitch` de `game:input`) : `x` et `z` sont relatifs au
+  regard, et l'avatar fait face à `yaw + π` (`ry`), donc **la poussée part exactement dans la
+  direction où regarde la caméra** (à l'horizontale). Sans `yaw` (les bots), les entrées restent
+  dans le repère du monde. Le joueur diffuse aussi `pitch`, repris au début de la manche.
+- Le joueur local ne voit ni son corps, ni son pseudo, ni son anneau au sol ; les adversaires
+  restent visibles en entier. Étourdi, sa caméra s'abaisse et se relève comme celle d'un joueur
+  couché.
+- Éliminé, il passe en **caméra spectateur** (vue d'ensemble, `E` ou clic pour suivre un
+  autre joueur) ; à la fin de la manche, la caméra et la souris reviennent à l'état normal pour
+  le tableau des scores et le mini-jeu suivant.
+- HUD : réticule au centre ; en haut de l'écran, grande forme cible (icône, nom, couleur) avec
+  le décompte 3-2-1 ; indicateur « ZONE SÛRE » (dalle de la forme cible sous les pieds, mêmes zones
+  d'appui que le serveur) ou « DANGER » ; éclair cyan quand le joueur lance l'onde de choc,
+  éclair blanc quand il est étourdi.
+- Lisibilité à hauteur d'homme : bordures néon épaisses et très lumineuses, et un mur de lumière
+  translucide (visible de l'extérieur seulement) à la couleur de la forme autour de chaque dalle.
+  Les murs des dalles de la forme cible sont bien plus hauts, repérables de loin ; ceux des dalles
+  condamnées clignotent en rouge pendant la dernière seconde.
 
 **Affichage**
 
@@ -913,8 +948,8 @@ préparation.
 Champs de joueur ajoutés par `hangar-escape` : `pitch`, `crouched`, `escaped`, `hp` (0 à 2,
 toujours 0 pour un Chasseur), `stamina` (0 à 1), `sprinting`, `boosted` (panique), `zoom`,
 `beam` (longueur du laser, 0 sans laser). `alive` vaut `false` dès que le joueur n'est plus
-en jeu (éliminé, sauvé ou parti). Champ ajouté par `holographic-protocols` : `stun` (0 à 1,
-fraction d'étourdissement restante).
+en jeu (éliminé, sauvé ou parti). Champs ajoutés par `holographic-protocols` : `stun` (0 à 1,
+fraction d'étourdissement restante) et `pitch` (hauteur du regard).
 
 Champs de joueur ajoutés par `orbital-bombardment` : `pitch`, `hp` (0 à 3), `ownOrb` (sa
 propre orbe est en main), `capturedFrom` (identifiant du propriétaire de l'orbe capturée, ou

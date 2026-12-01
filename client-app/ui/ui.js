@@ -426,9 +426,20 @@ export function createUI(handlers) {
     $('briefing-mission').textContent = briefing.mission;
   }
 
+  // Indicateur discret : le joueur est-il sur une dalle qui restera ? zone vaut 'safe',
+  // 'danger' ou null.
+  function renderZone(zone) {
+    const node = $('hud-zone');
+    node.hidden = !zone;
+    if (!zone) return;
+    node.textContent = zone === 'safe' ? 'ZONE SÛRE' : 'DANGER';
+    node.className = `zone ${zone}`;
+  }
+
   function clearHudEffects() {
     $('hud-damage').classList.remove('flash');
     $('hud-parry').classList.remove('flash');
+    $('hud-stun').classList.remove('flash');
     $('hud-hitmarker').className = 'hitmarker';
   }
 
@@ -567,8 +578,10 @@ export function createUI(handlers) {
       duel,
       players,
       objective,
+      zone,
     }) {
       renderObjective(objective ?? null);
+      renderZone(spectating ? null : (zone ?? null));
       renderVitals(spectating ? null : (vitals ?? null));
       renderDuel(spectating ? null : (duel ?? null));
       $('hud-timer').textContent = formatTime(timeLeftMs);
@@ -621,9 +634,14 @@ export function createUI(handlers) {
       replay($('hud-damage'), 'flash');
     },
 
-    // Éclair cyan d'une parade parfaite.
+    // Éclair cyan d'une parade parfaite, ou de l'onde de choc lancée par le joueur local.
     flashParry() {
       replay($('hud-parry'), 'flash');
+    },
+
+    // Éclair blanc : le joueur local est étourdi.
+    flashStun() {
+      replay($('hud-stun'), 'flash');
     },
 
     // Confirmation d'un tir réussi : blanche au corps, rouge à la tête ou en Super Tir.
