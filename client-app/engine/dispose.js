@@ -8,6 +8,7 @@ export function disposeObject(root) {
     for (const material of materials) {
       if (!material) continue;
       material.map?.dispose();
+      material.emissiveMap?.dispose();
       material.dispose();
     }
   });

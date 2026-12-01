@@ -8,18 +8,21 @@ import { Server } from 'socket.io';
 import { DEFAULT_PORT } from './config.js';
 import { RoomManager } from './RoomManager.js';
 import {
-  parseAdminLogin,
+  parseChat,
   parseDebug,
+  parseDebugLogin,
   parseInput,
   parseJoin,
   parseProfile,
   parseRejoin,
   parseSettings,
+  parseTarget,
 } from './validation.js';
 
 const port = process.env.PORT || DEFAULT_PORT;
-// Clé du mode admin. Sans elle, le mode admin est désactivé.
-const adminKey = process.env.ADMIN_KEY || null;
+// Clé du mode développeur. Sans elle, ce mode est désactivé. Il n'a aucun rapport avec
+// l'Admin d'un salon, qui n'a besoin d'aucune clé.
+const developerKey = process.env.ADMIN_KEY || null;
 
 const app = express();
 // Toutes les origines sont acceptées : l'application Electron compilée charge ses pages
@@ -60,16 +63,17 @@ function createLimiter(burst, perSecond) {
 const INVALID = { ok: false, error: 'Données invalides.' };
 
 // Comparaison en temps constant : les deux clés sont d'abord condensées à longueur fixe.
-function isAdminKey(candidate) {
-  if (!adminKey) return false;
+function isDeveloperKey(candidate) {
+  if (!developerKey) return false;
   const digest = (value) => createHash('sha256').update(value).digest();
-  return timingSafeEqual(digest(candidate), digest(adminKey));
+  return timingSafeEqual(digest(candidate), digest(developerKey));
 }
 
 io.on('connection', (socket) => {
   const allowRequest = createLimiter(20, 10);
   const allowInput = createLimiter(90, 90);
   const allowLogin = createLimiter(5, 0.2);
+  const allowChat = createLimiter(5, 1);
 
   // Enregistre un message avec accusé de réception : (données, réponse).
   const onRequest = (event, handler) => {
@@ -105,6 +109,15 @@ io.on('connection', (socket) => {
 
   onRequest('room:leave', () => rooms.leave(socket));
 
+  onRequest('room:chat', (payload) => {
+    const message = parseChat(payload);
+    if (!message) return INVALID;
+    if (!allowChat()) return { ok: false, error: 'Doucement ! Patientez un instant.' };
+    return rooms.chat(socket, message);
+  });
+
+  // Les actions qui suivent sont réservées à l'Admin du salon : RoomManager le vérifie à
+  // chaque demande, d'après l'identité attachée à la connexion par le serveur.
   onRequest('room:settings', (payload) => {
     const settings = parseSettings(payload);
     return settings ? rooms.updateSettings(socket, settings) : INVALID;
@@ -114,25 +127,38 @@ io.on('connection', (socket) => {
 
   onRequest('room:removeBot', () => rooms.removeBot(socket));
 
-  onRequest('admin:login', (payload) => {
-    const request = parseAdminLogin(payload);
+  onRequest('room:kick', (payload) => {
+    const target = parseTarget(payload);
+    return target ? rooms.kick(socket, target.playerId) : INVALID;
+  });
+
+  onRequest('room:transferAdmin', (payload) => {
+    const target = parseTarget(payload);
+    return target ? rooms.transferAdmin(socket, target.playerId) : INVALID;
+  });
+
+  onRequest('tournament:start', () => rooms.startTournament(socket));
+  onRequest('tournament:returnToLobby', () => rooms.returnToLobby(socket));
+  onRequest('game:forceEnd', () => rooms.forceEnd(socket));
+
+  onRequest('tournament:ready', () => rooms.ready(socket));
+
+  onRequest('debug:login', (payload) => {
+    const request = parseDebugLogin(payload);
     if (!request) return INVALID;
-    if (!adminKey) return { ok: false, error: 'Le mode admin est désactivé sur ce serveur.' };
+    if (!developerKey) {
+      return { ok: false, error: 'Le mode développeur est désactivé sur ce serveur.' };
+    }
     if (!allowLogin()) return { ok: false, error: 'Trop d’essais, patientez un instant.' };
-    if (!isAdminKey(request.key)) return { ok: false, error: 'Clé admin refusée.' };
-    rooms.setAdmin(socket);
-    return { ok: true, admin: true };
+    if (!isDeveloperKey(request.key)) return { ok: false, error: 'Clé refusée.' };
+    rooms.setDeveloper(socket);
+    return { ok: true, developer: true };
   });
 
   onRequest('game:debug', (payload) => {
     const request = parseDebug(payload);
     return request ? rooms.debug(socket, request.action) : INVALID;
   });
-
-  onRequest('tournament:start', () => rooms.startTournament(socket));
-  onRequest('tournament:replay', () => rooms.replay(socket));
-  onRequest('tournament:ready', () => rooms.ready(socket));
-  onRequest('game:simulateEnd', () => rooms.simulateEnd(socket));
 
   socket.on('game:input', (payload) => {
     if (!allowInput()) return;

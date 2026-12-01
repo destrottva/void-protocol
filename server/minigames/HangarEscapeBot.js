@@ -3,7 +3,7 @@
 // et ne produisent que des entrées de joueur : la manche leur applique les mêmes collisions,
 // recharges et blocages qu'à un humain.
 
-import { aimDirection, worldToView } from './HangarEscape.js';
+import { aimDirection, HEAD, worldToView } from './HangarEscape.js';
 import { CROUCHING, getGrid, isVisible } from './HangarPaths.js';
 import { BODY } from './shared/boxPhysics.js';
 
@@ -23,6 +23,9 @@ const COVER_COST = 0.7;
 // Nombre de cases d'avance visées sur le chemin, et distance à laquelle se baisser.
 const LOOKAHEAD = 4;
 const CROUCH_AHEAD = 3;
+// Sprint : sur une case aussi exposée, quand la jauge atteint le seuil propre au bot.
+const SPRINT_EXPOSURE = 0.3;
+const SPRINT_START = Object.freeze([0.3, 0.8]);
 // Pause accroupie derrière un muret.
 const PAUSE_S = Object.freeze([0.6, 1.5]);
 // Marge par rapport aux extrémités d'un muret pour s'y arrêter.
@@ -50,7 +53,9 @@ const MEMORY_S = 0.5;
 // Suivi minimal avant le premier tir : le laser prévient la cible.
 const MIN_TRACK_S = 0.25;
 // Écart de visée, en unités à la hauteur de la cible : il diminue pendant le suivi.
-const ERROR = Object.freeze({ start: 2.6, end: 0.65, settleS: 0.9, vertical: 0.7 });
+const ERROR = Object.freeze({ start: 2.4, end: 0.55, settleS: 0.9, vertical: 0.7 });
+// Écart multiplié quand seule la tête dépasse d'un abri : une cible petite et fugace.
+const PEEK_ERROR = 1.7;
 const ERROR_CHANGE_S = Object.freeze([0.3, 0.7]);
 // Retard avec lequel le bot anticipe le déplacement de sa cible, en secondes.
 const LEAD_S = Object.freeze([0.04, 0.12]);
@@ -59,16 +64,29 @@ const RECOIL = 0.5;
 const AIM = Object.freeze({ sharpness: 7, maxRate: 2.5, scanRate: 1 });
 // Écart à la visée voulue en deçà duquel le bot juge la cible alignée.
 const ALIGN_RADIUS = 0.3;
-// Points testés sur un Fuyard, en fraction de sa hauteur et en décalage de côté.
-const SIGHT_HEIGHTS = Object.freeze([0.55, 0.82, 0.3]);
+// Points testés sur un Fuyard, en fraction de sa hauteur et en décalage de côté. Le torse
+// d'abord, sauf quand le bot cherche la tête.
+const HEAD_SHARE = (HEAD.base + 1) / 2;
+const SIGHT_HEIGHTS = Object.freeze([0.5, 0.3, 0.82]);
+const HEAD_HEIGHTS = Object.freeze([HEAD_SHARE, 0.5, 0.3]);
+// Chance qu'un bot vise la tête d'un Fuyard qu'il vient de repérer.
+const HEAD_CHANCE = 0.1;
 const SIGHT_SIDES = Object.freeze([0, -0.35, 0.35]);
 const SCAN_S = Object.freeze([1.2, 2.5]);
-const SCAN_AREA = Object.freeze({ halfWidth: 12, minZ: -22, maxZ: 22 });
+// Marges du balayage du regard par rapport aux parois et à la baie.
+const SCAN_MARGIN = Object.freeze({ side: 2, north: 4 });
 const POST_S = Object.freeze([2.5, 5]);
 const POST_STRENGTH = 0.7;
 const PITCH_LIMIT = 1.5;
 
-const IDLE = Object.freeze({ x: 0, z: 0, jump: false, action: false, zoom: false });
+const IDLE = Object.freeze({
+  x: 0,
+  z: 0,
+  jump: false,
+  action: false,
+  sprint: false,
+  zoom: false,
+});
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 // Angle ramené dans [-π, π[.
@@ -116,6 +134,8 @@ class FugitivePilot extends Pilot {
   #stuck = 0;
   #sidestep = null;
   #wander = null;
+  #sprintStart;
+  #sprinting = false;
 
   constructor(playerId, setup, random) {
     super(playerId, setup, random);
@@ -123,6 +143,7 @@ class FugitivePilot extends Pilot {
     this.#costs = new Float64Array(this.#grid.type.length).fill(1);
     this.#exposureWeight = this.between(EXPOSURE_WEIGHT);
     this.#startDelay = this.between(START_DELAY_S);
+    this.#sprintStart = this.between(SPRINT_START);
   }
 
   think(state, dt) {
@@ -133,6 +154,8 @@ class FugitivePilot extends Pilot {
       this.#startDelay -= dt;
       return this.#hold(false);
     }
+    // Touché, il quitte son abri et file.
+    if (self.boosted) this.#pause = 0;
     if (this.#pause > 0) {
       this.#pause -= dt;
       this.#previous = null;
@@ -144,6 +167,17 @@ class FugitivePilot extends Pilot {
   // Sans bouger, accroupi ou non.
   #hold(crouch) {
     return { ...IDLE, action: crouch, yaw: this.#yaw, pitch: 0 };
+  }
+
+  // Sprinte à découvert ou après un tir encaissé, jusqu'à vider la jauge ou se mettre à
+  // l'abri.
+  #wantsSprint(self) {
+    const exposed =
+      self.boosted ||
+      this.#grid.exposure[this.#grid.indexAt(self.x, self.z)] >= SPRINT_EXPOSURE;
+    if (!exposed || self.stamina <= 0) this.#sprinting = false;
+    else if (self.boosted || self.stamina >= this.#sprintStart) this.#sprinting = true;
+    return this.#sprinting;
   }
 
   #walk(dx, dz, strength, crouch, dt) {
@@ -202,7 +236,7 @@ class FugitivePilot extends Pilot {
   }
 
   #advance(self, dt) {
-    if (this.#reachesCover(self)) {
+    if (!self.boosted && this.#reachesCover(self)) {
       this.#pause = this.between(PAUSE_S);
       return this.#hold(true);
     }
@@ -240,7 +274,10 @@ class FugitivePilot extends Pilot {
       return this.#walk(x, z, 1, crouch, dt);
     }
     if (this.#isStuck(self, dt)) this.#reroute(self, aim);
-    return this.#walk(aim.x - self.x, aim.z - self.z, 1, crouch, dt);
+    return {
+      ...this.#walk(aim.x - self.x, aim.z - self.z, 1, crouch, dt),
+      sprint: !crouch && this.#wantsSprint(self),
+    };
   }
 
   #isStuck(self, dt) {
@@ -342,13 +379,17 @@ class SniperPilot extends Pilot {
     };
   }
 
+  #heightOf(fugitive) {
+    return fugitive.crouched ? BODY.crouchedHeight : BODY.standingHeight;
+  }
+
   // Point visible d'un Fuyard, ou null s'il est entièrement caché.
-  #sight(eye, fugitive) {
-    const height = fugitive.crouched ? BODY.crouchedHeight : BODY.standingHeight;
+  #sight(eye, fugitive, heights) {
+    const height = this.#heightOf(fugitive);
     const dx = fugitive.x - eye.x;
     const dz = fugitive.z - eye.z;
     const length = Math.hypot(dx, dz) || 1;
-    for (const share of SIGHT_HEIGHTS) {
+    for (const share of heights) {
       for (const side of SIGHT_SIDES) {
         const point = {
           x: fugitive.x - (dz / length) * side,
@@ -375,13 +416,16 @@ class SniperPilot extends Pilot {
           hidden: 0,
           tracked: 0,
           reaction: this.between(REACTION_S),
+          heights: this.random() < HEAD_CHANCE ? HEAD_HEIGHTS : SIGHT_HEIGHTS,
           point: null,
+          // Vrai quand ni le torse ni les jambes ne sont visibles.
+          peeking: false,
           velocity: { x: 0, z: 0 },
           last: null,
         };
         this.#memory.set(fugitive.id, record);
       }
-      const point = this.#sight(eye, fugitive);
+      const point = this.#sight(eye, fugitive, record.heights);
       if (point) {
         if (record.last) {
           record.velocity = {
@@ -391,6 +435,7 @@ class SniperPilot extends Pilot {
         }
         record.last = { x: fugitive.x, z: fugitive.z };
         record.point = point;
+        record.peeking = point.y - fugitive.y > this.#heightOf(fugitive) * HEAD.base;
         record.seen += dt;
         record.hidden = 0;
         continue;
@@ -463,7 +508,8 @@ class SniperPilot extends Pilot {
     const side = from.side + (to.side - from.side) * alpha;
     const up = from.up + (to.up - from.up) * alpha;
     const amplitude =
-      ERROR.end + (ERROR.start - ERROR.end) * Math.exp(-target.tracked / ERROR.settleS);
+      (ERROR.end + (ERROR.start - ERROR.end) * Math.exp(-target.tracked / ERROR.settleS)) *
+      (target.peeking ? PEEK_ERROR : 1);
 
     const dx = target.point.x - eye.x;
     const dz = target.point.z - eye.z;
@@ -492,11 +538,13 @@ class SniperPilot extends Pilot {
   #sweep(eye, dt) {
     if (this.#scan) this.#scan.left -= dt;
     if (!this.#scan || this.#scan.left <= 0) {
+      const { halfWidth, halfLength, startZone } = this.map;
+      const side = halfWidth - SCAN_MARGIN.side;
       this.#scan = {
         left: this.between(SCAN_S),
-        x: this.between([-SCAN_AREA.halfWidth, SCAN_AREA.halfWidth]),
+        x: this.between([-side, side]),
         y: 1,
-        z: this.between([SCAN_AREA.minZ, SCAN_AREA.maxZ]),
+        z: this.between([-halfLength + SCAN_MARGIN.north, startZone.minZ]),
       };
     }
     this.#turn(lookAt(eye, this.#scan), AIM.scanRate, dt);

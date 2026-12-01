@@ -31,6 +31,8 @@ const PUSH_REACH = PUSH.range * 0.9;
 const PUSH_ALIGNMENT = Math.cos((35 * Math.PI) / 180);
 const PUSH_DELAY_S = Object.freeze([0.2, 0.6]);
 const PUSH_REST_S = Object.freeze([0.8, 2]);
+// Entrée minuscule qui oriente le bot vers un joueur à portée sans presque le déplacer.
+const TURN_STRENGTH = 0.03;
 
 const STILL = Object.freeze({ x: 0, z: 0 });
 
@@ -62,7 +64,9 @@ class HolographicPilot {
       this.#pushDelay = null;
       return { ...STILL, jump: false, action: false };
     }
-    const move = this.#steer(self, state.players, this.#readBoard(state.game), dt);
+    let move = this.#steer(self, state.players, this.#readBoard(state.game), dt);
+    // Immobile après sa réaction, il se tourne vers un joueur à portée pour le pousser.
+    if (move === STILL && this.#reaction <= 0) move = this.#turnToTarget(self, state.players);
     return { ...move, jump: false, action: this.#wantsPush(self, state.players, dt) };
   }
 
@@ -240,23 +244,40 @@ class HolographicPilot {
     return true;
   }
 
+  // Joueurs qu'une poussée peut toucher, orientation mise à part : proches et debout.
+  #targetsInReach(self, players) {
+    return players.filter((other) => {
+      if (other.id === this.#id || !other.alive || other.stun > 0) return false;
+      if (other.y < FALLING_Y || Math.abs(other.y - self.y) >= PHYSICS.height) return false;
+      const distance = Math.hypot(other.x - self.x, other.z - self.z);
+      return distance > 0 && distance <= PUSH_REACH;
+    });
+  }
+
+  #isAhead(self, other) {
+    const dx = other.x - self.x;
+    const dz = other.z - self.z;
+    const forward = dx * Math.sin(self.ry) + dz * Math.cos(self.ry);
+    return forward / Math.hypot(dx, dz) >= PUSH_ALIGNMENT;
+  }
+
+  #turnToTarget(self, players) {
+    if (self.cooldown > 0 || this.#pushRest > 0) return STILL;
+    const targets = this.#targetsInReach(self, players);
+    if (targets.length === 0 || targets.some((other) => this.#isAhead(self, other))) return STILL;
+    const dx = targets[0].x - self.x;
+    const dz = targets[0].z - self.z;
+    const distance = Math.hypot(dx, dz);
+    return { x: (dx / distance) * TURN_STRENGTH, z: (dz / distance) * TURN_STRENGTH };
+  }
+
   // Un seul pas avec action à vrai déclenche la poussée, dans la direction déjà regardée.
   #wantsPush(self, players, dt) {
     this.#pushRest = Math.max(0, this.#pushRest - dt);
-    const forwardX = Math.sin(self.ry);
-    const forwardZ = Math.cos(self.ry);
-    const ready = self.cooldown === 0 && this.#pushRest === 0;
     const someoneAhead =
-      ready &&
-      players.some((other) => {
-        if (other.id === this.#id || !other.alive || other.stun > 0) return false;
-        if (other.y < FALLING_Y || Math.abs(other.y - self.y) >= PHYSICS.height) return false;
-        const dx = other.x - self.x;
-        const dz = other.z - self.z;
-        const distance = Math.hypot(dx, dz);
-        if (distance > PUSH_REACH || distance === 0) return false;
-        return (dx * forwardX + dz * forwardZ) / distance >= PUSH_ALIGNMENT;
-      });
+      self.cooldown === 0 &&
+      this.#pushRest === 0 &&
+      this.#targetsInReach(self, players).some((other) => this.#isAhead(self, other));
     if (!someoneAhead) {
       this.#pushDelay = null;
       return false;

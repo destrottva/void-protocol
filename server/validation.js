@@ -3,6 +3,8 @@
 
 import {
   ADMIN_KEY_MAX_LENGTH,
+  CHAT_EMOTES,
+  CHAT_MAX_LENGTH,
   DEBUG_ACTIONS,
   GAME_MODES,
   MAX_ROOM_CAPACITY,
@@ -10,6 +12,7 @@ import {
   NAME_MAX_LENGTH,
   PLAYER_COLORS,
   ROOM_CODE_LENGTH,
+  ROUND_OPTIONS,
   TOURNAMENT_LENGTHS,
 } from './config.js';
 import { MINI_GAMES } from './minigames/GameManager.js';
@@ -30,16 +33,23 @@ function isIntegerBetween(value, min, max) {
   return Number.isInteger(value) && value >= min && value <= max;
 }
 
+// Texte saisi par un joueur : forme normalisée, sans caractères de contrôle ni espaces
+// multiples. NFKC ramène aussi les crochets et lettres pleine largeur à leur forme simple.
+function cleanText(value) {
+  return value
+    .normalize('NFKC')
+    .replace(/\s+/g, ' ')
+    .replace(/[\p{C}]/gu, '');
+}
+
+function truncate(text, length) {
+  return Array.from(text).slice(0, length).join('').trim();
+}
+
 export function sanitizeName(value) {
   if (typeof value !== 'string') return null;
-  const cleaned = value
-    // NFKC ramène aussi les crochets et lettres pleine largeur à leur forme simple.
-    .normalize('NFKC')
-    .replace(/[\p{C}]/gu, '')
-    .replace(/\s+/g, ' ')
-    .replace(BOT_PREFIX_PATTERN, '')
-    .trim();
-  const truncated = Array.from(cleaned).slice(0, NAME_MAX_LENGTH).join('').trim();
+  const cleaned = cleanText(value).replace(BOT_PREFIX_PATTERN, '').trim();
+  const truncated = truncate(cleaned, NAME_MAX_LENGTH);
   return truncated.length > 0 ? truncated : null;
 }
 
@@ -72,6 +82,26 @@ export function parseRejoin(payload) {
   return { code, playerId, token };
 }
 
+// Joueur visé par une action de l'Admin du salon.
+export function parseTarget(payload) {
+  if (!isPlainObject(payload)) return null;
+  const { playerId } = payload;
+  if (typeof playerId !== 'string' || !IDENTIFIER_PATTERN.test(playerId)) return null;
+  return { playerId };
+}
+
+// Un message du chat porte soit un texte, soit une réaction, jamais les deux.
+export function parseChat(payload) {
+  if (!isPlainObject(payload)) return null;
+  const { text, emote } = payload;
+  if (emote !== undefined) {
+    return text === undefined && CHAT_EMOTES.includes(emote) ? { emote } : null;
+  }
+  if (typeof text !== 'string' || text.length > CHAT_MAX_LENGTH * 4) return null;
+  const cleaned = truncate(cleanText(text).trim(), CHAT_MAX_LENGTH);
+  return cleaned.length > 0 ? { text: cleaned } : null;
+}
+
 // Liste de mini-jeux connus, sans doublon. Elle peut être vide : le lancement est alors
 // refusé.
 function isGameSelection(value) {
@@ -98,6 +128,10 @@ export function parseSettings(payload) {
     if (!TOURNAMENT_LENGTHS.includes(payload.gameCount)) return null;
     settings.gameCount = payload.gameCount;
   }
+  if (payload.roundsPerGame !== undefined) {
+    if (!ROUND_OPTIONS.includes(payload.roundsPerGame)) return null;
+    settings.roundsPerGame = payload.roundsPerGame;
+  }
   if (payload.selectedGames !== undefined) {
     if (!isGameSelection(payload.selectedGames)) return null;
     settings.selectedGames = [...payload.selectedGames];
@@ -105,7 +139,7 @@ export function parseSettings(payload) {
   return Object.keys(settings).length > 0 ? settings : null;
 }
 
-export function parseAdminLogin(payload) {
+export function parseDebugLogin(payload) {
   if (!isPlainObject(payload)) return null;
   const { key } = payload;
   if (typeof key !== 'string' || key.length === 0 || key.length > ADMIN_KEY_MAX_LENGTH) return null;
@@ -127,14 +161,14 @@ function wrapAngle(angle) {
   return ((((angle + Math.PI) % turn) + turn) % turn) - Math.PI;
 }
 
-// Les champs de visée (zoom, yaw, pitch, viewTime) sont facultatifs : seuls les mini-jeux
-// en vue subjective les envoient. Absents, ils valent false ou null (« inchangé »).
+// Les champs de sprint et de visée (sprint, zoom, yaw, pitch, viewTime) sont facultatifs :
+// seuls les mini-jeux en vue subjective les envoient. Absents, ils valent false ou null
+// (« inchangé »).
 export function parseInput(payload) {
   if (!isPlainObject(payload)) return null;
-  const { x, z, jump, action, zoom = false, yaw, pitch, viewTime } = payload;
+  const { x, z, jump, action, sprint = false, zoom = false, yaw, pitch, viewTime } = payload;
   if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
-  if (typeof jump !== 'boolean' || typeof action !== 'boolean') return null;
-  if (typeof zoom !== 'boolean') return null;
+  if ([jump, action, sprint, zoom].some((value) => typeof value !== 'boolean')) return null;
   if (![yaw, pitch, viewTime].every(isOptionalNumber)) return null;
   const clamp = (value, limit = 1) => Math.max(-limit, Math.min(limit, value));
   return {
@@ -142,6 +176,7 @@ export function parseInput(payload) {
     z: clamp(z),
     jump,
     action,
+    sprint,
     zoom,
     yaw: yaw === undefined ? null : wrapAngle(yaw),
     pitch: pitch === undefined ? null : clamp(pitch, MAX_PITCH),

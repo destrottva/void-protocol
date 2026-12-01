@@ -1,5 +1,5 @@
-// Clavier et souris -> intentions envoyées au serveur : { x, z, jump, action }, complétées
-// de { zoom, yaw, pitch, viewTime } en vue subjective.
+// Clavier et souris -> intentions envoyées au serveur : { x, z, jump, action, sprint },
+// complétées de { zoom, yaw, pitch, viewTime } en vue subjective.
 // Les codes physiques KeyW/A/S/D correspondent à ZQSD sur un clavier AZERTY.
 
 const BINDINGS = {
@@ -13,6 +13,8 @@ const BINDINGS = {
   ArrowRight: 'right',
   Space: 'jump',
   KeyE: 'action',
+  ShiftLeft: 'sprint',
+  ShiftRight: 'sprint',
 };
 
 const UI_SELECTOR = 'button, input, select, label, .panel, .debug';
@@ -66,6 +68,7 @@ export function createInput({
       z: Number(isDown('down')) - Number(isDown('up')),
       jump: isDown('jump'),
       action: actionState(),
+      sprint: isDown('sprint'),
     };
     if (firstPerson) Object.assign(state, look);
     return state;
@@ -102,6 +105,7 @@ export function createInput({
   function release() {
     pressed.clear();
     mouseDown = false;
+    setZoom(false);
     publish();
   }
 
@@ -158,11 +162,13 @@ export function createInput({
       mouseDown = true;
       publish();
     } else if (event.button === RIGHT_BUTTON && firstPerson.canZoom && !firstPerson.frozen) {
-      setZoom(!look.zoom);
+      // La lunette n'est ouverte que tant que le clic droit est maintenu.
+      setZoom(true);
     }
   });
 
   window.addEventListener('mouseup', (event) => {
+    if (event.button === RIGHT_BUTTON) setZoom(false);
     if (event.button !== LEFT_BUTTON) return;
     mouseDown = false;
     publish();

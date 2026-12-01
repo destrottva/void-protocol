@@ -94,6 +94,29 @@ export function createAudio() {
       });
     },
     zoom: (v) => tone({ from: 380, to: 1100, duration: 0.12, type: 'sine', volume: 0.3 * v }),
+    // Tir au corps confirmé chez le Chasseur : double tic sec.
+    hitmarker: (v) => {
+      tone({ from: 1760, to: 1320, duration: 0.06, type: 'square', volume: 0.3 * v, delay: 0.04 });
+      noise({ from: 6000, to: 3000, duration: 0.05, volume: 0.4 * v, delay: 0.04 });
+    },
+    // Armure brisée : choc métallique aux harmoniques dissonantes.
+    armor: (v) => {
+      noise({ from: 3800, to: 900, duration: 0.14, volume: 0.8 * v });
+      [311, 523, 877, 1427].forEach((frequency, index) => {
+        tone({ from: frequency, to: frequency * 0.97, duration: 0.55 - index * 0.08, type: 'triangle', volume: 0.3 * v });
+      });
+    },
+    // Tir en pleine tête : claquement suivi d'un tintement aigu, reconnaissable entre tous.
+    headshot: (v) => {
+      noise({ from: 7000, to: 1800, duration: 0.09, volume: 0.7 * v });
+      tone({ from: 2637, duration: 0.5, type: 'sine', volume: 0.45 * v, delay: 0.05 });
+      tone({ from: 3951, duration: 0.4, type: 'sine', volume: 0.25 * v, delay: 0.05 });
+      tone({ from: 220, to: 70, duration: 0.25, type: 'square', volume: 0.22 * v });
+    },
+    chat: (v) => {
+      tone({ from: 740, duration: 0.07, type: 'sine', volume: 0.22 * v });
+      tone({ from: 1108, duration: 0.09, type: 'sine', volume: 0.2 * v, delay: 0.06 });
+    },
     // Annonce du rôle au début d'une rotation.
     hunter: (v) => {
       [196, 147, 196].forEach((frequency, index) => {

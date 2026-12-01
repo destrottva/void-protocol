@@ -1,118 +1,46 @@
 // « Traversée sous Haute Surveillance » : décor du hangar d'évacuation. La carte vient du
 // serveur (setup.map) : les obstacles affichés sont exactement ceux des collisions et des
-// tirs.
+// tirs. Tout ce qui s'y ajoute (inscriptions, balises, faisceaux) est plaqué sur le décor,
+// hors d'atteinte ou translucide : rien de décoratif ne cache une cible.
 
 import * as THREE from '../engine/three.js';
+import { createHangarLights } from './HangarLights.js';
+import {
+  containerTexture,
+  crateTexture,
+  decalTexture,
+  gratingTexture,
+  panelTexture,
+  signTexture,
+  stripeTexture,
+} from './HangarTextures.js';
 import { createHangarView } from './HangarView.js';
 
 const NEON = Object.freeze({
   cyan: '#2fe6ff',
   green: '#3dffb0',
   amber: '#ffb52b',
+  orange: '#ff8a3d',
   red: '#ff3355',
 });
+// Teinte de la signalisation de chaque zone, du départ au sas.
+const ZONE_COLORS = Object.freeze([NEON.cyan, '#b58cff', NEON.red]);
+const CONTAINER_COLORS = Object.freeze(['#8a3b2e', '#1f5c78', '#6e5a1e']);
+// Côté (en unités) d'un motif répété sur les faces de ces obstacles.
+const TILE_SIZES = Object.freeze({ container: 2.8, bulkhead: 2.6, walkway: 1.6 });
 
 // Cadrages hors vue subjective : vue d'ensemble depuis un flanc, à travers les parois
 // (visibles de l'intérieur seulement), puis suivi d'un Fuyard.
-const VIEWPOINTS = Object.freeze({
-  shadowExtent: 36,
-  follow: Object.freeze([0, 8, 9]),
-  overview: Object.freeze({
-    position: Object.freeze([36, 38, 6]),
-    target: Object.freeze([0, 0, -1]),
-    sway: 3,
-  }),
-});
-
-function canvasTexture(width, height, draw) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  draw(canvas.getContext('2d'), width, height);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
-}
-
-// Plaques métalliques répétées. line : couleur des joints.
-function panelTexture(base, line, repeatX, repeatY) {
-  const texture = canvasTexture(256, 256, (context, size) => {
-    context.fillStyle = base;
-    context.fillRect(0, 0, size, size);
-    for (let i = 0; i < 260; i += 1) {
-      context.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'}, 0.06)`;
-      context.fillRect(Math.random() * size, Math.random() * size, 4 + Math.random() * 36, 2);
-    }
-    context.strokeStyle = line;
-    context.lineWidth = 6;
-    context.strokeRect(0, 0, size, size);
-    context.fillStyle = 'rgba(190, 205, 230, 0.5)';
-    for (const x of [16, size - 16]) {
-      for (const y of [16, size - 16]) context.fillRect(x - 3, y - 3, 6, 6);
-    }
-  });
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(repeatX, repeatY);
-  return texture;
-}
-
-function crateTexture() {
-  return canvasTexture(256, 256, (context, size) => {
-    context.fillStyle = '#4b4437';
-    context.fillRect(0, 0, size, size);
-    context.strokeStyle = '#221e18';
-    context.lineWidth = 18;
-    context.strokeRect(9, 9, size - 18, size - 18);
-    context.beginPath();
-    context.moveTo(18, 18);
-    context.lineTo(size - 18, size - 18);
-    context.moveTo(size - 18, 18);
-    context.lineTo(18, size - 18);
-    context.stroke();
-    context.fillStyle = '#d99a22';
-    context.fillRect(56, 104, size - 112, 48);
-    context.fillStyle = '#1b1710';
-    context.font = '700 32px Bahnschrift, "Segoe UI", sans-serif';
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    context.fillText('FRET Σ-7', size / 2, 130);
-  });
-}
-
-function stripeTexture(first, second, repeatX) {
-  const texture = canvasTexture(128, 128, (context, size) => {
-    context.fillStyle = first;
-    context.fillRect(0, 0, size, size);
-    context.fillStyle = second;
-    for (let x = -size; x < size * 2; x += 64) {
-      context.beginPath();
-      context.moveTo(x, 0);
-      context.lineTo(x + 32, 0);
-      context.lineTo(x + 32 - size, size);
-      context.lineTo(x - size, size);
-      context.fill();
-    }
-  });
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.repeat.set(repeatX, 1);
-  return texture;
-}
-
-function signTexture(text, color) {
-  return canvasTexture(512, 128, (context, width, height) => {
-    context.fillStyle = '#04120d';
-    context.fillRect(0, 0, width, height);
-    context.strokeStyle = color;
-    context.lineWidth = 8;
-    context.strokeRect(6, 6, width - 12, height - 12);
-    context.fillStyle = color;
-    context.font = '700 66px Bahnschrift, "Segoe UI", sans-serif';
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    context.fillText(text, width / 2, height / 2 + 4);
-  });
+function viewpointsFor({ halfLength }) {
+  return {
+    shadowExtent: halfLength + 4,
+    follow: [0, 8, 9],
+    overview: {
+      position: [halfLength * 1.05, halfLength, halfLength * 0.1],
+      target: [0, 0, 0],
+      sway: 4,
+    },
+  };
 }
 
 const metal = (options) =>
@@ -130,12 +58,33 @@ const veil = (color, opacity, options) =>
     ...options,
   });
 
+// Répète la texture d'une boîte selon la taille de chaque face au lieu de l'étirer. Les faces
+// d'un BoxGeometry se suivent dans l'ordre +x, -x, +y, -y, +z, -z, avec 4 sommets chacune.
+function tileUV(geometry, [width, height, depth], tile) {
+  const faces = [
+    [depth, height],
+    [depth, height],
+    [width, depth],
+    [width, depth],
+    [width, height],
+    [width, height],
+  ];
+  const { uv } = geometry.attributes;
+  faces.forEach(([across, along], face) => {
+    for (let corner = 0; corner < 4; corner += 1) {
+      const index = face * 4 + corner;
+      uv.setXY(index, (uv.getX(index) * across) / tile, (uv.getY(index) * along) / tile);
+    }
+  });
+}
+
 function createScene({ map }) {
   const group = new THREE.Group();
-  const { halfWidth, halfLength, height, booth, exit, startZone } = map;
+  const { halfWidth, halfLength, height, booth, exit, startZone, zones } = map;
   const bay = map.window;
   const width = halfWidth * 2;
   const length = halfLength * 2;
+  const zoneTitle = (index) => `ZONE ${index + 1} · ${zones[index].name.toUpperCase()}`;
 
   function add(geometry, material, x, y, z) {
     const mesh = new THREE.Mesh(geometry, material);
@@ -159,7 +108,24 @@ function createScene({ map }) {
     return mesh;
   }
 
-  // Sol quadrillé et zone de départ.
+  // Inscription au sol, lisible en marchant vers la baie.
+  function decal(text, color, decalWidth, x, z, y = 0.032) {
+    const material = veil('#ffffff', 0.85, { map: decalTexture(text, color) });
+    slab(decalWidth, decalWidth / 4, material, x, y, z, true);
+  }
+
+  // Chevron au sol, pointe vers la baie.
+  const arrowMaterial = veil(NEON.green, 0.55);
+  const arrows = [];
+  function arrow(x, z, step, color) {
+    const material = arrowMaterial.clone();
+    material.color.set(color);
+    const mesh = add(new THREE.CircleGeometry(0.5, 3), material, x, 0.036, z);
+    mesh.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
+    arrows.push({ material, step });
+  }
+
+  // Sol quadrillé, zone de départ et zone exposée.
   slab(
     width,
     length,
@@ -169,12 +135,15 @@ function createScene({ map }) {
     0,
     true,
   ).receiveShadow = true;
-  const gridLine = veil(NEON.cyan, 0.16);
+  const gridLine = veil(NEON.cyan, 0.14);
   for (let x = -halfWidth + 4; x < halfWidth; x += 4) slab(0.05, length, gridLine, x, 0.012, 0, true);
   for (let z = -halfLength + 5; z < halfLength; z += 5) slab(width, 0.05, gridLine, 0, 0.013, z, true);
   const startDepth = halfLength - startZone.minZ;
   slab(width, startDepth, veil(NEON.amber, 0.1), 0, 0.02, startZone.minZ + startDepth / 2, true);
   slab(width, 0.25, glow(NEON.amber), 0, 0.025, startZone.minZ, true);
+  const approach = zones[zones.length - 1];
+  const approachDepth = approach.z1 - approach.z0;
+  slab(width, approachDepth, veil(NEON.red, 0.055), 0, 0.018, approach.z0 + approachDepth / 2, true);
 
   // Parois latérales et sud, plafond : tournés vers l'intérieur.
   const sideWall = metal({ map: panelTexture('#2b3143', '#0e111b', length / 5, height / 3.5) });
@@ -205,12 +174,25 @@ function createScene({ map }) {
     slab(width, 0.8, rib, 0, height - 0.02, z, false);
   }
   for (let z = -halfLength + 10; z < halfLength; z += 10) {
-    for (const x of [-6, 6]) slab(0.6, 4, lamp, x, height - 0.04, z, false);
+    for (const x of [-9.5, 9.5]) slab(0.6, 4, lamp, x, height - 0.04, z, false);
   }
   for (const side of [-1, 1]) {
     wall(length, 0.12, strip, side * (halfWidth - 0.05), 0.35, 0, -side * (Math.PI / 2));
   }
   wall(width, 0.12, glow(NEON.amber), 0, 0.35, halfLength - 0.05, Math.PI);
+
+  // Signalisation des zones : bandeaux sur les deux flancs et inscriptions au sol.
+  zones.forEach((zone, index) => {
+    const color = ZONE_COLORS[index % ZONE_COLORS.length];
+    const banner = glow('#ffffff', { map: signTexture(zoneTitle(index), color) });
+    const middle = (zone.z0 + zone.z1) / 2;
+    for (const side of [-1, 1]) {
+      wall(14, 3.5, banner, side * (halfWidth - 0.08), 8.6, middle, -side * (Math.PI / 2));
+    }
+    // La première zone est celle du départ : seules les suivantes s'annoncent au sol.
+    if (index > 0) decal(zoneTitle(index), color, 9, 0, zone.z1 - 5.5);
+  });
+  decal('ZONE EXPOSÉE', NEON.red, 8, 0, approach.z0 + approachDepth * 0.62);
 
   // Gaines techniques le long de la paroi ouest et du mur sud.
   const pipe = metal({ color: '#46506a', metalness: 0.85, roughness: 0.35 });
@@ -240,16 +222,32 @@ function createScene({ map }) {
     crate: metal({ map: crateTexture(), metalness: 0.25, roughness: 0.75 }),
     pillar: metal({ map: panelTexture('#222a3d', '#080b13', 1, 5), metalness: 0.75 }),
     conduit: metal({ map: panelTexture('#3a4054', '#10141f', 4, 1), metalness: 0.8 }),
+    bulkhead: metal({ map: panelTexture('#454c62', '#0b0e17', 1, 1), metalness: 0.7 }),
+    walkway: metal({ map: gratingTexture(), metalness: 0.75, roughness: 0.45 }),
+    post: metal({ map: stripeTexture('#14110c', '#c98a12', 1) }),
   };
+  const containers = CONTAINER_COLORS.map((color, index) =>
+    metal({
+      map: containerTexture(color, `LOT ${417 + index * 136}`),
+      metalness: 0.45,
+      roughness: 0.55,
+    }),
+  );
+  const outline = (color) => new THREE.LineBasicMaterial({ color, toneMapped: false });
   const edges = {
-    buttress: new THREE.LineBasicMaterial({ color: NEON.green, toneMapped: false }),
-    lowWall: new THREE.LineBasicMaterial({ color: NEON.cyan, toneMapped: false }),
-    crate: new THREE.LineBasicMaterial({ color: NEON.amber, toneMapped: false }),
-    conduit: new THREE.LineBasicMaterial({ color: NEON.cyan, toneMapped: false }),
+    buttress: outline(NEON.green),
+    lowWall: outline(NEON.cyan),
+    crate: outline(NEON.amber),
+    conduit: outline(NEON.cyan),
+    container: outline(NEON.orange),
+    bulkhead: outline(NEON.amber),
+    walkway: outline(NEON.cyan),
   };
   const hazard = glow('#ffffff', { map: stripeTexture('#14110c', '#c98a12', 6) });
+  const gapLight = glow(NEON.amber);
   const ring = glow(NEON.cyan);
   const rings = [];
+  let containerCount = 0;
 
   for (const box of map.boxes) {
     // Le haut et les flancs du poste de tir sont dessinés vus de l'intérieur, plus bas.
@@ -257,15 +255,21 @@ function createScene({ map }) {
     const size = [box.x1 - box.x0, box.y1 - box.y0, box.z1 - box.z0];
     const center = [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, (box.z0 + box.z1) / 2];
     const geometry = new THREE.BoxGeometry(...size);
-    const mesh = add(geometry, materials[box.kind], ...center);
+    if (TILE_SIZES[box.kind]) tileUV(geometry, size, TILE_SIZES[box.kind]);
+    let material = materials[box.kind];
+    if (box.kind === 'container') {
+      material = containers[containerCount % containers.length];
+      containerCount += 1;
+    }
+    const mesh = add(geometry, material, ...center);
     mesh.receiveShadow = true;
     mesh.castShadow = box.kind !== 'hull' && box.kind !== 'booth';
 
     if (edges[box.kind]) {
-      const outline = new THREE.LineSegments(new THREE.EdgesGeometry(geometry), edges[box.kind]);
-      mesh.add(outline);
+      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), edges[box.kind]));
     }
-    if (box.kind === 'lowWall') {
+    const grounded = box.y0 === 0;
+    if (box.kind === 'lowWall' || (box.kind === 'bulkhead' && grounded)) {
       // Bande de danger sur les deux grandes faces, juste sous l'arête.
       for (const side of [-1, 1]) {
         wall(
@@ -278,6 +282,34 @@ function createScene({ map }) {
           side > 0 ? 0 : Math.PI,
         );
       }
+    }
+    if (box.kind === 'bulkhead' && grounded) {
+      // Montants lumineux de chaque côté d'un passage.
+      for (const [edge, inward] of [[box.x0, 1], [box.x1, -1]]) {
+        if (Math.abs(edge) > halfWidth - 0.01) continue;
+        for (const side of [-1, 1]) {
+          wall(
+            0.14,
+            size[1] - 0.5,
+            gapLight,
+            edge + inward * 0.14,
+            (size[1] - 0.5) / 2,
+            center[2] + side * (size[2] / 2 + 0.008),
+            side > 0 ? 0 : Math.PI,
+          );
+        }
+      }
+      // Nom de la zone suivante sur la face tournée vers le départ.
+      const next = zones.findIndex((zone) => Math.abs(zone.z1 - box.z0) < 0.01);
+      if (next >= 0 && size[0] >= 4.5) {
+        const title = `▲ ${zones[next].name.toUpperCase()}`;
+        const sign = glow('#ffffff', { map: signTexture(title, ZONE_COLORS[next]) });
+        wall(4, 1, sign, center[0], 1.5, box.z1 + 0.012, 0);
+      }
+    }
+    if (box.kind === 'conduit' && !grounded) {
+      // Rappel au sol devant l'entrée d'un conduit.
+      decal('E · BAISSEZ-VOUS', NEON.cyan, 2.4, center[0], box.z1 + 0.7, 0.04);
     }
     if (box.kind === 'pillar') {
       for (let y = 1; y < height - 1; y += 2.6) {
@@ -292,6 +324,17 @@ function createScene({ map }) {
       }
     }
   }
+
+  // Chevrons qui mènent aux passages des goulots, puis au sas.
+  const walls = map.boxes.filter((box) => box.kind === 'bulkhead' && box.y0 === 0);
+  for (const z1 of new Set(walls.map((box) => box.z1))) {
+    const row = walls.filter((box) => box.z1 === z1).sort((a, b) => a.x0 - b.x0);
+    for (let index = 1; index < row.length; index += 1) {
+      const x = (row[index - 1].x1 + row[index].x0) / 2;
+      for (let step = 0; step < 2; step += 1) arrow(x, z1 + 2.8 - step * 1.2, step, NEON.amber);
+    }
+  }
+  for (let step = 0; step < 3; step += 1) arrow(0, exit.maxZ + 5.8 - step * 1.4, step, NEON.green);
 
   // Poste de tir : plafond, flancs et fond visibles de l'intérieur.
   const boothDepth = -halfLength - booth.back;
@@ -317,7 +360,7 @@ function createScene({ map }) {
   const bayWidth = bay.halfWidth * 2;
   const bayHeight = bay.top - bay.bottom;
   const bayMiddle = bay.bottom + bayHeight / 2;
-  wall(bayWidth, bayHeight, veil(NEON.cyan, 0.06), 0, bayMiddle, -halfLength, 0);
+  wall(bayWidth, bayHeight, veil(NEON.cyan, 0.04), 0, bayMiddle, -halfLength, 0);
   const frame = glow(NEON.red);
   for (const y of [bay.bottom - 0.09, bay.top + 0.09]) {
     add(new THREE.BoxGeometry(bayWidth + 0.36, 0.16, 0.16), frame, 0, y, -halfLength + 0.06);
@@ -362,13 +405,6 @@ function createScene({ map }) {
     exit.minZ + 0.04,
     0,
   );
-  // Flèches au sol qui guident vers le sas.
-  const arrow = veil(NEON.green, 0.55);
-  const arrows = [-24, -25.2, -26.4].map((z) => {
-    const mesh = add(new THREE.CircleGeometry(0.5, 3), arrow.clone(), 0, 0.035, z);
-    mesh.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
-    return mesh;
-  });
 
   // Barrière qui retient les Fuyards pendant la préparation.
   const barrier = new THREE.Group();
@@ -384,17 +420,12 @@ function createScene({ map }) {
   barrier.visible = false;
   group.add(barrier);
 
-  const exitLight = new THREE.PointLight(NEON.green, 26, 14);
-  exitLight.position.set(0, 2.6, exitMiddle);
-  const boothLight = new THREE.PointLight('#ff6a7c', 14, 12);
-  boothLight.position.set(0, booth.ceiling - 0.8, boothMiddle);
-  const hallLight = new THREE.PointLight('#8fc8ff', 160, 40);
-  hallLight.position.set(0, height - 2, 4);
-  group.add(exitLight, boothLight, hallLight);
+  const lights = createHangarLights(map);
+  group.add(lights.group);
 
   return {
     group,
-    viewpoints: VIEWPOINTS,
+    viewpoints: viewpointsFor(map),
     update(delta, time) {
       for (const { material, phase } of rings) {
         material.color.setHSL(0.52, 1, 0.34 + Math.sin(time * 3 - phase) * 0.22);
@@ -402,11 +433,11 @@ function createScene({ map }) {
       const pulse = Math.sin(time * 4);
       exitFloor.opacity = 0.4 + pulse * 0.14;
       doorway.opacity = 0.28 + pulse * 0.1;
-      exitLight.intensity = 26 + pulse * 8;
-      arrows.forEach((mesh, index) => {
-        mesh.material.opacity = 0.35 + Math.max(0, Math.sin(time * 5 - index * 1.2)) * 0.55;
-      });
+      for (const { material, step } of arrows) {
+        material.opacity = 0.3 + Math.max(0, Math.sin(time * 5 - step * 1.2)) * 0.55;
+      }
       curtain.opacity = 0.2 + Math.sin(time * 6) * 0.05;
+      lights.update(time);
     },
     // La barrière n'est affichée que pendant la préparation.
     setPrep(prep) {
@@ -419,7 +450,7 @@ function createScene({ map }) {
 
 export default Object.freeze({
   id: 'hangar-escape',
-  controlsHint: 'ZQSD / flèches : bouger · Espace : sauter · Échap : libérer la souris',
+  controlsHint: 'ZQSD / flèches : bouger · Maj : sprint · Espace : sauter · Échap : libérer la souris',
   hitbox: Object.freeze({ radius: 0.5, height: 1.9, crouchedHeight: 1.1 }),
   createScene,
   createView: createHangarView,

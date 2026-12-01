@@ -16,7 +16,7 @@ import { createUI } from './ui/ui.js';
 
 const PROFILE_KEY = 'voidprotocol.profile';
 const SESSION_KEY = 'voidprotocol.session';
-const ADMIN_KEY = 'voidprotocol.adminKey';
+const DEVELOPER_KEY = 'voidprotocol.adminKey';
 
 let profile = loadValue(PROFILE_KEY);
 let session = loadValue(SESSION_KEY);
@@ -24,8 +24,12 @@ let room = null;
 let phase = null;
 let gameState = null;
 let followedId = null;
-let adminKey = typeof loadValue(ADMIN_KEY) === 'string' ? loadValue(ADMIN_KEY) : null;
-let isAdmin = false;
+let developerKey =
+  typeof loadValue(DEVELOPER_KEY) === 'string' ? loadValue(DEVELOPER_KEY) : null;
+let isDeveloper = false;
+// Tous les joueurs vus dans le salon : le fil des éliminations nomme aussi ceux qui viennent
+// de le quitter.
+const roster = new Map();
 
 const audio = createAudio();
 const stage = createStage(document.getElementById('viewport'));
@@ -44,21 +48,25 @@ const ui = createUI({
   onJoin: (code) => enterWith('room:join', { ...profile, code }),
   onLeave: leaveRoom,
   onCopyCode: copyCode,
+  // Un réglage refusé laisse l'écran conforme à l'état du salon.
   onSettings: async (settings) => {
-    if (!(await ask('room:settings', settings)) && room) ui.renderLobby(room, session?.playerId);
+    if (!(await ask('room:settings', settings)) && room) ui.setRoom(room, session.playerId);
   },
+  onChat: (message) => ask('room:chat', message),
+  onAddBot: () => ask('room:addBot'),
+  onRemoveBot: () => ask('room:removeBot'),
+  onKick: (playerId) => ask('room:kick', { playerId }),
+  onTransfer: (playerId) => ask('room:transferAdmin', { playerId }),
   onStart: () => ask('tournament:start'),
-  onReplay: () => ask('tournament:replay'),
   onReady: async () => {
     ui.setReadyPending(true);
     if (!(await ask('tournament:ready'))) ui.setReadyPending(false);
   },
-  onSimulateEnd: () => ask('game:simulateEnd'),
-  onAddBot: () => ask('room:addBot'),
-  onRemoveBot: () => ask('room:removeBot'),
-  onAdminLogin: (key) => loginAdmin(key, { manual: true }),
+  onForceEnd: () => ask('game:forceEnd'),
+  onReturnToLobby: () => ask('tournament:returnToLobby'),
+  onDeveloperLogin: (key) => loginDeveloper(key, { manual: true }),
   onDebugAction: (action) => ask('game:debug', { action }),
-  onDebugOverlay: (enabled) => gameManager.setDebug(enabled && isAdmin),
+  onDebugOverlay: (enabled) => gameManager.setDebug(enabled && isDeveloper),
   onToggleMute: () => ui.setMuted(audio.toggleMuted()),
   onFullscreen: () => window.desktop?.toggleFullscreen(),
   onQuitApp: () => window.desktop?.quit(),
@@ -78,29 +86,30 @@ const input = createInput({
   },
 });
 
-// Mode admin : la clé est vérifiée par le serveur, qui seul accorde les droits. Elle est
-// conservée sur cet ordinateur pour être renvoyée après une reconnexion.
-async function loginAdmin(key, { manual = false } = {}) {
-  const reply = await network.request('admin:login', { key });
+// Mode développeur (debug de la map) : la clé est vérifiée par le serveur, qui seul accorde
+// l'accès. Elle est conservée sur cet ordinateur pour être renvoyée après une reconnexion.
+// Ce mode est sans rapport avec le rôle d'Admin d'un salon.
+async function loginDeveloper(key, { manual = false } = {}) {
+  const reply = await network.request('debug:login', { key });
   if (reply.ok) {
-    adminKey = key;
-    isAdmin = true;
-    saveValue(ADMIN_KEY, key);
-    ui.setAdmin(true, 'Mode admin activé.');
+    developerKey = key;
+    isDeveloper = true;
+    saveValue(DEVELOPER_KEY, key);
+    ui.setDeveloper(true, 'Mode développeur activé.');
   } else if (!reply.timedOut) {
-    isAdmin = false;
-    adminKey = null;
-    removeValue(ADMIN_KEY);
-    ui.setAdmin(false, '');
+    isDeveloper = false;
+    developerKey = null;
+    removeValue(DEVELOPER_KEY);
+    ui.setDeveloper(false);
     ui.toast(reply.error);
   } else if (manual) {
     ui.toast(reply.error);
   }
 }
 
-// Échap : panneau de debug de la manche, réservé aux administrateurs.
+// Échap : panneau de debug de la manche, réservé au mode développeur.
 window.addEventListener('keydown', (event) => {
-  if (event.code !== 'Escape' || event.repeat || !isAdmin || !isRoundPhase()) return;
+  if (event.code !== 'Escape' || event.repeat || !isDeveloper || !isRoundPhase()) return;
   event.preventDefault();
   ui.showDebugPanel(!ui.isDebugPanelOpen());
 });
@@ -124,10 +133,15 @@ async function enterWith(event, payload) {
   else ui.toast(reply.error);
 }
 
+function remember(players) {
+  for (const player of players) roster.set(player.id, player);
+}
+
 function enterRoom(reply) {
   session = reply.session;
   saveValue(SESSION_KEY, session);
   room = reply.room;
+  remember(room.players);
   // Après une reconnexion, la scène de la manche est toujours reconstruite.
   phase = null;
   applyPhase(reply.phase);
@@ -141,9 +155,12 @@ function exitRoom({ forget = true } = {}) {
   room = null;
   phase = null;
   gameState = null;
+  roster.clear();
   input.setEnabled(false);
   input.setFirstPerson(null);
   ui.showDebugPanel(false);
+  ui.clearCountdown();
+  ui.clearRoom();
   gameManager.unload();
   stage.setCameraMode('menu');
   if (wasInRoom) ui.showMenu(profile);
@@ -178,10 +195,12 @@ async function copyCode() {
 }
 
 function applyRoom(nextRoom) {
+  const selfId = session.playerId;
+  const promoted = room.adminId !== selfId && nextRoom.adminId === selfId;
   room = nextRoom;
-  if (!phase) return;
-  if (phase.phase === 'lobby') ui.renderLobby(room, session.playerId);
-  ui.setHost(room.hostId === session.playerId);
+  remember(room.players);
+  ui.setRoom(room, selfId);
+  if (promoted) ui.toast('Vous êtes maintenant l’Admin du salon.', 'success');
   if (isRoundPhase()) refreshHud();
 }
 
@@ -189,14 +208,12 @@ function applyPhase(nextPhase) {
   const previous = phase;
   phase = nextPhase;
   const selfId = session.playerId;
-  const isHost = room.hostId === selfId;
-  ui.setHost(isHost);
+  ui.setRoom(room, selfId);
 
   switch (phase.phase) {
     case 'lobby':
       leaveRound();
       gameManager.unload();
-      ui.renderLobby(room, selfId);
       ui.showScreen('lobby');
       break;
     case 'rules':
@@ -323,9 +340,40 @@ function cycleSpectatorView() {
   refreshHud();
 }
 
+// Ajoute au fil une élimination ou une évasion.
+function reportFate({ playerId, by = null, cause }) {
+  const selfId = session.playerId;
+  ui.addKill({
+    victim: roster.get(playerId),
+    killer: by ? roster.get(by) : null,
+    cause,
+    self: playerId === selfId,
+    involved: playerId === selfId || by === selfId,
+  });
+}
+
+// Un tir : détonation, confirmation chez le tireur, choc chez la cible.
+function reportShot({ playerId, hit, zone, lethal }) {
+  const selfId = session.playerId;
+  const fired = playerId === selfId;
+  audio.play('plasma', fired ? 1 : 0.7);
+  if (!hit) return;
+
+  if (fired) {
+    ui.hitmarker(zone);
+    audio.play(zone === 'head' ? 'headshot' : 'hitmarker');
+  } else if (zone === 'head') {
+    audio.play('headshot', hit === selfId ? 1 : 0.55);
+  }
+  if (hit === selfId) {
+    ui.flashDamage();
+    if (!lethal) audio.play('armor');
+  }
+}
+
 network.onConnect(() => {
   ui.setConnected(true);
-  if (adminKey) loginAdmin(adminKey);
+  if (developerKey) loginDeveloper(developerKey);
   if (session) resumeSession();
 });
 
@@ -340,6 +388,19 @@ network.onConnectError(() => ui.setConnected(false));
 
 network.on('room:state', (nextRoom) => {
   if (session && room && nextRoom.code === session.code) applyRoom(nextRoom);
+});
+
+network.on('room:chat', (message) => {
+  if (!session || !room) return;
+  ui.addChatMessage(message, session.playerId);
+  if (message.playerId !== session.playerId) audio.play('chat');
+});
+
+// L'Admin a exclu le joueur local.
+network.on('room:kicked', () => {
+  if (!session) return;
+  exitRoom();
+  ui.toast('Vous avez été exclu du salon par l’Admin.');
 });
 
 network.on('tournament:phase', (nextPhase) => {
@@ -370,16 +431,38 @@ network.on('game:event', (event) => {
   if (!session || !isRoundPhase()) return;
   gameManager.handleEvent(event);
   const isSelf = event.playerId === session.playerId;
-  if (event.type === 'jump') audio.play('jump', isSelf ? 1 : 0.35);
-  else if (event.type === 'push') audio.play('push', isSelf ? 1 : 0.5);
-  else if (event.type === 'eliminated') audio.play('eliminated', isSelf ? 1 : 0.6);
-  else if (event.type === 'shot') audio.play('plasma', isSelf ? 1 : 0.7);
-  else if (event.type === 'escaped') audio.play('saved', isSelf ? 1 : 0.5);
-  else if (event.type === 'stun') audio.play('stun', isSelf ? 1 : 0.6);
-  else if (event.type === 'waveTick') audio.play(event.value === 3 ? 'waveStart' : 'waveTick');
-  else if (event.type === 'tilesFall') audio.play('tilesFall');
-  else if (event.type === 'tilesRise') audio.play('tilesRise');
-  else if (event.type === 'tilesVanish') audio.play('tilesVanish');
+  switch (event.type) {
+    case 'jump':
+      audio.play('jump', isSelf ? 1 : 0.35);
+      break;
+    case 'push':
+      audio.play('push', isSelf ? 1 : 0.5);
+      break;
+    case 'stun':
+      audio.play('stun', isSelf ? 1 : 0.6);
+      break;
+    case 'eliminated':
+      audio.play('eliminated', isSelf ? 1 : 0.6);
+      reportFate(event);
+      break;
+    case 'escaped':
+      audio.play('saved', isSelf ? 1 : 0.5);
+      reportFate({ playerId: event.playerId, cause: 'escaped' });
+      break;
+    case 'shot':
+      reportShot(event);
+      break;
+    case 'waveTick':
+      audio.play(event.value === 3 ? 'waveStart' : 'waveTick');
+      break;
+    case 'tilesFall':
+    case 'tilesRise':
+    case 'tilesVanish':
+      audio.play(event.type);
+      break;
+    default:
+      console.warn('Événement inconnu :', event.type);
+  }
 });
 
 // Une autre fenêtre a repris la place : la session enregistrée lui appartient.

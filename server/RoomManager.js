@@ -1,4 +1,5 @@
-// Salons privés : création, arrivée, départ, reconnexion, rôle d'hôte et réglages.
+// Salons privés : création, arrivée, départ, reconnexion, rôle d'Admin, modération et
+// réglages.
 
 import { randomInt, randomUUID } from 'node:crypto';
 
@@ -7,6 +8,7 @@ import {
   BOT_PREFIX,
   DEFAULT_GAME_MODE,
   DEFAULT_ROOM_CAPACITY,
+  DEFAULT_ROUNDS_PER_GAME,
   DEFAULT_TOURNAMENT_LENGTH,
   MIN_PLAYERS_TO_START,
   PLAYER_COLORS,
@@ -20,12 +22,15 @@ const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const success = (data = {}) => ({ ok: true, ...data });
 const failure = (error) => ({ ok: false, error });
 
+const NOT_IN_ROOM = 'Vous n’êtes dans aucun salon.';
+const PLAYER_GONE = 'Ce joueur n’est plus dans le salon.';
+
 export class RoomManager {
   #io;
   #rooms = new Map();
-  // Connexions ayant fourni la clé admin. Hors de socket.data, qui est réinitialisé à
-  // chaque départ de salon.
-  #admins = new WeakSet();
+  // Connexions ayant fourni la clé du mode développeur. Hors de socket.data, qui est
+  // réinitialisé à chaque départ de salon.
+  #developers = new WeakSet();
 
   constructor(io) {
     this.#io = io;
@@ -35,19 +40,21 @@ export class RoomManager {
     return this.#rooms.size;
   }
 
-  setAdmin(socket) {
-    this.#admins.add(socket);
+  setDeveloper(socket) {
+    this.#developers.add(socket);
   }
 
+  // Le créateur d'un salon en devient l'Admin.
   create(socket, profile) {
     if (socket.data.roomCode) return failure('Vous êtes déjà dans un salon.');
     const code = this.#generateCode();
     const room = {
       code,
-      hostId: null,
+      adminId: null,
       maxPlayers: DEFAULT_ROOM_CAPACITY,
       mode: DEFAULT_GAME_MODE,
       gameCount: DEFAULT_TOURNAMENT_LENGTH,
+      roundsPerGame: DEFAULT_ROUNDS_PER_GAME,
       // Tous les mini-jeux sont cochés au départ.
       selectedGames: MINI_GAMES.map((game) => game.id),
       players: new Map(),
@@ -75,7 +82,9 @@ export class RoomManager {
     if (socket.data.roomCode) return failure('Vous êtes déjà dans un salon.');
     const room = this.#rooms.get(code);
     const player = room?.players.get(playerId);
-    if (!player || player.token !== token) return failure('Votre place dans ce salon a expiré.');
+    if (!player || player.bot || player.token !== token) {
+      return failure('Votre place dans ce salon a expiré.');
+    }
 
     // L'ancienne connexion peut ne pas être encore détectée comme perdue.
     const previous = player.socket;
@@ -90,7 +99,7 @@ export class RoomManager {
     clearTimeout(player.expiry);
     player.expiry = null;
     this.#attach(socket, room, player);
-    this.#ensureHost(room);
+    this.#ensureAdmin(room);
     room.tournament?.refreshReady();
     const reply = success(this.#snapshot(room, player));
     this.#broadcastRoom(room);
@@ -99,11 +108,9 @@ export class RoomManager {
 
   leave(socket) {
     const context = this.#context(socket);
-    if (!context) return failure('Vous n’êtes dans aucun salon.');
+    if (!context) return failure(NOT_IN_ROOM);
     const { room, player } = context;
-    socket.leave(channel(room.code));
-    socket.data = {};
-    player.socket = null;
+    this.#detach(player);
     room.tournament?.handleDisconnect(player.id);
     this.#removePlayer(room, player.id);
     return success();
@@ -123,14 +130,29 @@ export class RoomManager {
 
     // Pendant un tournoi, la place et les points sont réservés un moment.
     player.expiry = setTimeout(() => this.#removePlayer(room, player.id), RECONNECT_WINDOW_MS);
-    this.#ensureHost(room);
+    this.#ensureAdmin(room);
     room.tournament.handleDisconnect(player.id);
     room.tournament.refreshReady();
     this.#broadcastRoom(room);
   }
 
+  // Message du chat rapide, diffusé à tout le salon. Rien n'est conservé.
+  chat(socket, message) {
+    const context = this.#context(socket);
+    if (!context) return failure(NOT_IN_ROOM);
+    const { room, player } = context;
+    if (room.tournament) return failure('Le chat n’est ouvert que dans le lobby.');
+    this.#io.to(channel(room.code)).emit('room:chat', {
+      playerId: player.id,
+      name: player.name,
+      color: player.color,
+      ...message,
+    });
+    return success();
+  }
+
   updateSettings(socket, settings) {
-    const context = this.#hostContext(socket);
+    const context = this.#adminContext(socket);
     if (context.error) return failure(context.error);
     const { room } = context;
     if (room.tournament) return failure('Les réglages se changent dans le lobby.');
@@ -142,8 +164,41 @@ export class RoomManager {
     return success();
   }
 
+  // Exclut un joueur ou un bot, dans le lobby comme en pleine partie.
+  kick(socket, playerId) {
+    const context = this.#adminContext(socket);
+    if (context.error) return failure(context.error);
+    const { room, player } = context;
+    const target = room.players.get(playerId);
+    if (!target) return failure(PLAYER_GONE);
+    if (target.id === player.id) return failure('Vous ne pouvez pas vous exclure.');
+
+    const targetSocket = target.socket;
+    if (targetSocket) {
+      this.#detach(target);
+      targetSocket.emit('room:kicked', {});
+    }
+    room.tournament?.handleDisconnect(target.id);
+    this.#removePlayer(room, target.id);
+    return success();
+  }
+
+  transferAdmin(socket, playerId) {
+    const context = this.#adminContext(socket);
+    if (context.error) return failure(context.error);
+    const { room, player } = context;
+    const target = room.players.get(playerId);
+    if (!target) return failure(PLAYER_GONE);
+    if (target.id === player.id) return failure('Vous êtes déjà l’Admin.');
+    if (target.bot) return failure('Un bot ne peut pas être Admin.');
+    if (!target.socket) return failure('Ce joueur est déconnecté.');
+    room.adminId = target.id;
+    this.#broadcastRoom(room);
+    return success();
+  }
+
   startTournament(socket) {
-    const context = this.#hostContext(socket);
+    const context = this.#adminContext(socket);
     if (context.error) return failure(context.error);
     const { room } = context;
     if (room.tournament) return failure('La partie est déjà lancée.');
@@ -153,6 +208,7 @@ export class RoomManager {
 
     room.tournament = new Tournament({
       playlist,
+      roundsPerGame: room.roundsPerGame,
       getPlayers: () =>
         [...room.players.values()].map((player) => ({
           id: player.id,
@@ -169,11 +225,13 @@ export class RoomManager {
     return success();
   }
 
-  replay(socket) {
-    const context = this.#hostContext(socket);
+  // Met fin à la partie, à n'importe quel moment (podium compris) : tout le salon revient
+  // au lobby, points remis à zéro. Les réglages sont conservés.
+  returnToLobby(socket) {
+    const context = this.#adminContext(socket);
     if (context.error) return failure(context.error);
     const { room } = context;
-    if (room.tournament?.phase !== 'podium') return failure('Le tournoi n’est pas terminé.');
+    if (!room.tournament) return failure('Vous êtes déjà dans le lobby.');
 
     room.tournament.dispose();
     room.tournament = null;
@@ -188,18 +246,27 @@ export class RoomManager {
     return success();
   }
 
+  forceEnd(socket) {
+    const context = this.#adminContext(socket);
+    if (context.error) return failure(context.error);
+    if (!context.room.tournament?.forceEnd()) {
+      return failure('Aucune manche n’est en cours.');
+    }
+    return success();
+  }
+
   ready(socket) {
     const context = this.#context(socket);
-    if (!context) return failure('Vous n’êtes dans aucun salon.');
+    if (!context) return failure(NOT_IN_ROOM);
     if (!context.room.tournament?.markReady(context.player.id)) {
       return failure('La manche n’attend plus de confirmation.');
     }
     return success();
   }
 
-  // Les bots sont gérés par l'hôte, dans le lobby.
+  // Les bots sont gérés par l'Admin, dans le lobby.
   addBot(socket) {
-    const context = this.#hostContext(socket);
+    const context = this.#adminContext(socket);
     if (context.error) return failure(context.error);
     const { room } = context;
     if (room.tournament) return failure('Les bots se gèrent dans le lobby.');
@@ -225,9 +292,9 @@ export class RoomManager {
     return success();
   }
 
-  // Retire le bot ajouté en dernier.
+  // Retire le bot ajouté en dernier. Un bot précis se retire avec kick().
   removeBot(socket) {
-    const context = this.#hostContext(socket);
+    const context = this.#adminContext(socket);
     if (context.error) return failure(context.error);
     const { room } = context;
     if (room.tournament) return failure('Les bots se gèrent dans le lobby.');
@@ -238,11 +305,11 @@ export class RoomManager {
     return success();
   }
 
-  // Action de debug de la manche en cours, réservée aux administrateurs.
+  // Action de debug de la manche en cours, réservée au mode développeur.
   debug(socket, action) {
-    if (!this.#admins.has(socket)) return failure('Réservé aux administrateurs.');
+    if (!this.#developers.has(socket)) return failure('Réservé au mode développeur.');
     const context = this.#context(socket);
-    if (!context) return failure('Vous n’êtes dans aucun salon.');
+    if (!context) return failure(NOT_IN_ROOM);
     if (!context.room.tournament?.debug(action)) {
       return failure('Action indisponible pour cette manche.');
     }
@@ -252,15 +319,6 @@ export class RoomManager {
   input(socket, input) {
     const context = this.#context(socket);
     context?.room.tournament?.handleInput(context.player.id, input);
-  }
-
-  simulateEnd(socket) {
-    const context = this.#hostContext(socket);
-    if (context.error) return failure(context.error);
-    if (!context.room.tournament?.simulateEnd()) {
-      return failure('Aucune manche ne peut être terminée maintenant.');
-    }
-    return success();
   }
 
   #generateCode() {
@@ -287,7 +345,7 @@ export class RoomManager {
     };
     room.players.set(player.id, player);
     this.#attach(socket, room, player);
-    this.#ensureHost(room);
+    this.#ensureAdmin(room);
     const reply = success(this.#snapshot(room, player));
     this.#broadcastRoom(room);
     return reply;
@@ -299,12 +357,19 @@ export class RoomManager {
     socket.join(channel(room.code));
   }
 
+  // Sépare une connexion encore ouverte de son salon.
+  #detach(player) {
+    const { socket } = player;
+    socket.leave(channel(socket.data.roomCode));
+    socket.data = {};
+    player.socket = null;
+  }
+
   #removePlayer(room, playerId) {
     const player = room.players.get(playerId);
     if (!player) return;
     clearTimeout(player.expiry);
     room.players.delete(playerId);
-    room.tournament?.removePlayer(playerId);
 
     // Un salon sans humain est détruit, même s'il reste des bots.
     if ([...room.players.values()].every((remaining) => remaining.bot)) {
@@ -312,29 +377,33 @@ export class RoomManager {
       this.#rooms.delete(room.code);
       return;
     }
-    this.#ensureHost(room);
+    this.#ensureAdmin(room);
+    room.tournament?.removePlayer(playerId);
     this.#broadcastRoom(room);
   }
 
-  // Le rôle d'hôte revient au joueur connecté présent depuis le plus longtemps.
-  #ensureHost(room) {
-    if (room.players.get(room.hostId)?.socket) return;
+  // Quand l'Admin n'est plus connecté, le rôle revient au joueur humain connecté présent
+  // depuis le plus longtemps.
+  #ensureAdmin(room) {
+    if (room.players.get(room.adminId)?.socket) return;
     const successor = [...room.players.values()].find((player) => player.socket);
-    room.hostId = successor?.id ?? null;
+    room.adminId = successor?.id ?? null;
   }
 
   #context(socket) {
     const { roomCode, playerId } = socket.data;
     const room = this.#rooms.get(roomCode);
     const player = room?.players.get(playerId);
-    return player ? { room, player } : null;
+    return player && player.socket === socket ? { room, player } : null;
   }
 
-  #hostContext(socket) {
+  // Contexte d'une action réservée à l'Admin. L'identité vient de socket.data, que seul le
+  // serveur écrit : aucun identifiant envoyé par le client n'est cru.
+  #adminContext(socket) {
     const context = this.#context(socket);
-    if (!context) return { error: 'Vous n’êtes dans aucun salon.' };
-    if (context.room.hostId !== context.player.id) {
-      return { error: 'Seul l’hôte peut faire cela.' };
+    if (!context) return { error: NOT_IN_ROOM };
+    if (context.room.adminId !== context.player.id) {
+      return { error: 'Seul l’Admin du salon peut faire cela.' };
     }
     return context;
   }
@@ -342,11 +411,12 @@ export class RoomManager {
   #roomState(room) {
     return {
       code: room.code,
-      hostId: room.hostId,
+      adminId: room.adminId,
       inTournament: room.tournament !== null,
       maxPlayers: room.maxPlayers,
       mode: room.mode,
       gameCount: room.gameCount,
+      roundsPerGame: room.roundsPerGame,
       selectedGames: room.selectedGames,
       games: MINI_GAMES.map(({ id, name }) => ({ id, name })),
       players: [...room.players.values()].map((player) => ({

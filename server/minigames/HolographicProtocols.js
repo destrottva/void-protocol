@@ -178,11 +178,11 @@ class HolographicRound {
         fighter.doomLeft -= dt;
         if (fighter.doomLeft <= 0) {
           fighter.alive = false;
-          eliminations.push({ playerId: fighter.id, by: fighter.pushedBy });
+          eliminations.push({ playerId: fighter.id, by: fighter.pushedBy, cause: 'fall' });
         }
       } else if (fighter.body.y < KILL_HEIGHT) {
         fighter.alive = false;
-        eliminations.push({ playerId: fighter.id, by: fighter.pushedBy });
+        eliminations.push({ playerId: fighter.id, by: fighter.pushedBy, cause: 'fall' });
       }
     }
 
@@ -224,7 +224,7 @@ class HolographicRound {
     };
   }
 
-  // Actions de debug réservées aux administrateurs. Renvoie false si l'action est refusée.
+  // Actions de debug réservées au mode développeur. Renvoie false si l'action est refusée.
   debug(action) {
     const events = [];
     switch (action) {
@@ -459,10 +459,9 @@ export default Object.freeze({
   id: 'holographic-protocols',
   name: 'Protocoles Holographiques',
   durationMs: 120_000,
-  allowSimulateEnd: false,
   rules: Object.freeze([
-    'Une forme holographique apparaît au-dessus de chaque dalle. Une forme cible est annoncée.',
-    'Après 3 secondes, toutes les dalles qui ne portent pas la forme cible tombent : rejoignez-en une à temps.',
+    'Chaque dalle s’illumine d’un symbole : cercle, triangle, carré ou étoile. Un symbole cible est annoncé.',
+    'Après 3 secondes, toutes les dalles qui ne le portent pas tremblent puis tombent : rejoignez-en une à temps.',
     'À chaque vague, des dalles disparaissent pour toujours. À la fin, il n’en reste qu’une.',
     'ZQSD ou flèches : se déplacer. Espace : sauter.',
     'E ou clic gauche : onde de choc (recharge 2,5 s). Un joueur touché est projeté et étourdi 1 s.',

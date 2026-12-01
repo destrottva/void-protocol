@@ -5,7 +5,8 @@
 //   { id, controlsHint, createScene(setup), createView? }
 // createScene renvoie { group, update(delta, time, game), isOverGround(x, z) }. `game` est
 // l'état propre au mini-jeu (game:state.game), ou null. Facultatifs : viewpoints (cadrages
-// de la caméra), setPrep(prep), hud(game) (objectif du HUD) et setDebug(enabled).
+// de la caméra), setPrep(prep), hud(game) (objectif du HUD), setDebug(enabled) et
+// dispose() (ressources non attachées à la scène, libérées au déchargement).
 // Facultatifs sur le module : pushStyle ('electric') et hitbox
 // { radius, height, crouchedHeight? }, cylindre affiché en mode debug.
 //
@@ -82,7 +83,10 @@ export function createGameManager(stage, { readLook }) {
     fighters.clear();
     shown.clear();
     if (view) disposeObject(view.group);
-    if (scene) disposeObject(scene.group);
+    if (scene) {
+      disposeObject(scene.group);
+      scene.dispose?.();
+    }
     stage.setViewDriver(null);
     stage.setViewpoints(null);
     scene = null;
@@ -240,7 +244,10 @@ export function createGameManager(stage, { readLook }) {
       const { position } = fighter.avatar.root;
       if (event.type === 'push') {
         effects.pushWave(position, fighter.heading, fighter.color);
-        if (module.pushStyle === 'electric') effects.lightning(position, fighter.heading, '#9ff6ff');
+        if (module.pushStyle === 'electric') {
+          effects.lightning(position, fighter.heading, '#9ff6ff');
+          effects.shockwave(position, fighter.color);
+        }
       } else if (event.type === 'stun') {
         effects.sparks(position, '#fff6a0');
       } else if (event.type === 'eliminated') {

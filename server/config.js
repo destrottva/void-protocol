@@ -3,24 +3,34 @@
 export const DEFAULT_PORT = 3000;
 
 export const ROOM_CODE_LENGTH = 4;
-export const MIN_ROOM_CAPACITY = 3;
+// Mêmes limites que MIN_CAPACITY et MAX_CAPACITY dans client-app/ui/lobby.js.
+export const MIN_ROOM_CAPACITY = 4;
 export const MAX_ROOM_CAPACITY = 8;
 export const DEFAULT_ROOM_CAPACITY = 8;
 export const MIN_PLAYERS_TO_START = 1;
 
-// Modes de partie : tournoi aléatoire de plusieurs manches (une manche = un mini-jeu
-// complet), ou sélection personnalisée de mini-jeux.
+// Modes de partie : tournoi de mini-jeux tirés au hasard, ou sélection sur mesure.
 export const GAME_MODES = Object.freeze(['tournament', 'custom']);
 export const DEFAULT_GAME_MODE = 'tournament';
-// Même liste que TOURNAMENT_LENGTHS dans client-app/ui/ui.js.
-export const TOURNAMENT_LENGTHS = Object.freeze([3, 5, 7]);
+// Nombre de mini-jeux d'un tournoi aléatoire (même liste que TOURNAMENT_LENGTHS dans
+// client-app/ui/lobby.js).
+export const TOURNAMENT_LENGTHS = Object.freeze([2, 3, 4, 5, 6]);
 export const DEFAULT_TOURNAMENT_LENGTH = 3;
-// Manches d'un mini-jeu qui ne fixe pas sa propre suite.
-export const ROUNDS_PER_GAME = 2;
+// Nombre de manches jouées par mini-jeu, dans les deux modes (même liste que ROUND_OPTIONS
+// dans client-app/ui/lobby.js).
+export const ROUND_OPTIONS = Object.freeze([1, 2, 3]);
+export const DEFAULT_ROUNDS_PER_GAME = 1;
 
 export const RECONNECT_WINDOW_MS = 60_000;
 
 export const NAME_MAX_LENGTH = 16;
+
+// Chat du salon : messages courts et réactions prédéfinies (mêmes identifiants que EMOTES
+// dans client-app/ui/lobby.js).
+export const CHAT_MAX_LENGTH = 120;
+export const CHAT_EMOTES = Object.freeze([
+  'wave', 'ready', 'wait', 'gg', 'laugh', 'fire', 'skull', 'heart',
+]);
 
 // Même liste que PLAYER_COLORS dans client-app/ui/colors.js.
 export const PLAYER_COLORS = Object.freeze([
@@ -50,11 +60,12 @@ export const TICK_RATE = 30;
 // Actions de debug acceptées ("game:debug") ; chaque manche n'en gère qu'une partie.
 export const DEBUG_ACTIONS = Object.freeze(['pause', 'resume', 'nextWave', 'dropNow', 'resetArena']);
 
+// Longueur maximale de la clé du mode développeur (variable d'environnement ADMIN_KEY).
 export const ADMIN_KEY_MAX_LENGTH = 128;
 
 // Bots : pseudos attribués dans cet ordre, précédés du préfixe interdit aux joueurs (même
 // préfixe dans client-app/ui/ui.js).
 export const BOT_PREFIX = '[BOT]';
 export const BOT_NAMES = Object.freeze([
-  'NEXUS', 'VEX', 'ORION', 'KORA', 'NOVA', 'ATLAS', 'LYRA', 'ZEPHYR',
+  'VEX', 'ORION', 'NEXUS', 'KORA', 'NOVA', 'ATLAS', 'LYRA', 'ZEPHYR',
 ]);

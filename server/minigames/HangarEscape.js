@@ -1,6 +1,6 @@
 // « Traversée sous Haute Surveillance » : les Fuyards traversent le hangar jusqu'au sas,
 // sous la baie d'où les Chasseurs tirent. Le mini-jeu se joue en autant de rotations qu'il
-// faut pour que chaque joueur passe au moins une fois Chasseur.
+// faut pour que chaque joueur passe Chasseur, une fois par cycle de rotations.
 
 import { randomInt } from 'node:crypto';
 
@@ -17,12 +17,28 @@ import {
   traceScenery,
 } from './shared/boxPhysics.js';
 
-const ROUND_MS = 60_000;
+const ROUND_MS = 90_000;
 const PREP_MS = 5_000;
 // À partir de ce nombre de joueurs, deux Chasseurs par rotation.
 const DOUBLE_SNIPER_FROM = 6;
 
-const SPEEDS = Object.freeze({ fugitive: 6, crouched: 3, sniper: 4 });
+const SPEEDS = Object.freeze({ fugitive: 6, sprint: 9, crouched: 3, sniper: 4 });
+// Deux points de vie : l'armure, puis le Fuyard. Un tir à la tête les emporte tous.
+const HIT_POINTS = 2;
+// Élan de panique d'un Fuyard dont l'armure vient de céder.
+const PANIC = Object.freeze({ duration: 1, factor: 1.35 });
+const SPRINT = Object.freeze({
+  // Durée d'un sprint à jauge pleine, et durée d'une recharge complète (secondes).
+  duration: 2.5,
+  recharge: 5,
+  // Répit avant que la jauge remonte.
+  rechargeDelay: 0.6,
+  // Jauge à retrouver avant de repartir après l'avoir vidée.
+  recovery: 0.25,
+});
+// Zone de la tête : la part haute de la silhouette (au-dessus de `base` fois sa hauteur),
+// plus étroite que le corps.
+export const HEAD = Object.freeze({ base: 0.72, radius: 0.37 });
 const SHOT = Object.freeze({
   cooldown: 1.5,
   // Retour en arrière maximal pour juger un tir sur ce que le tireur voyait.
@@ -33,8 +49,8 @@ const SCORE = Object.freeze({ escape: 3, kill: 2, speed: 1 });
 
 const FUGITIVE_SPACING = 3;
 const SNIPER_SPACING = 6;
-const SNIPER_POST_Z = -30.8;
-const SNIPER_START_PITCH = -0.2;
+const SNIPER_POST_Z = HANGAR.sniperArea.maxZ - 0.5;
+const SNIPER_START_PITCH = -0.14;
 
 const FUGITIVE_BOUNDS = Object.freeze({
   minX: -HANGAR.halfWidth + BODY.radius,
@@ -76,6 +92,22 @@ export function worldToView({ x, z }, yaw) {
   return { x: x * cos - z * sin, z: x * sin + z * cos };
 }
 
+// Touche d'un tir sur une silhouette de pieds (x, y, z) et de hauteur height :
+// { distance, zone: 'body' | 'head' }, ou null.
+function hitSilhouette(origin, direction, { x, y, z, height }) {
+  const neck = y + height * HEAD.base;
+  const body = rayCylinder(origin, direction, { x, z, y0: y, y1: neck, radius: BODY.radius });
+  const head = rayCylinder(origin, direction, {
+    x,
+    z,
+    y0: neck,
+    y1: y + height,
+    radius: HEAD.radius,
+  });
+  if (head !== null && (body === null || head <= body)) return { distance: head, zone: 'head' };
+  return body === null ? null : { distance: body, zone: 'body' };
+}
+
 function eyeOf(body) {
   return { x: body.x, y: body.y + eyeHeightOf(body), z: body.z };
 }
@@ -101,14 +133,52 @@ function createPlayer(id, role, position, yaw, pitch) {
     move: { x: 0, z: 0 },
     jumpHeld: false,
     actionHeld: false,
+    sprintHeld: false,
     zoom: false,
     shot: null,
     cooldown: 0,
+    hp: role === 'fugitive' ? HIT_POINTS : 0,
+    // Jauge d'endurance, de 0 à 1.
+    stamina: 1,
+    sprinting: false,
+    winded: false,
+    rest: 0,
+    // Temps restant de l'élan de panique (secondes).
+    panic: 0,
     active: true,
     escaped: false,
     speedBonus: false,
     kills: 0,
   };
+}
+
+// Met à jour la jauge d'endurance d'un Fuyard et indique s'il sprinte pendant ce pas.
+function updateStamina(player, dt) {
+  const moving = Math.hypot(player.move.x, player.move.z) > 0.1;
+  player.sprinting =
+    player.sprintHeld && moving && !player.body.crouched && !player.winded && player.stamina > 0;
+
+  if (player.sprinting) {
+    player.rest = SPRINT.rechargeDelay;
+    player.stamina = Math.max(0, player.stamina - dt / SPRINT.duration);
+    if (player.stamina < 1e-9) {
+      player.stamina = 0;
+      player.winded = true;
+    }
+    return;
+  }
+  if (player.rest > 0) {
+    player.rest = Math.max(0, player.rest - dt);
+    return;
+  }
+  player.stamina = Math.min(1, player.stamina + dt / SPRINT.recharge);
+  if (player.stamina >= SPRINT.recovery) player.winded = false;
+}
+
+function fugitiveSpeed(player) {
+  let speed = player.sprinting ? SPEEDS.sprint : SPEEDS.fugitive;
+  if (player.body.crouched) speed = SPEEDS.crouched;
+  return player.panic > 0 ? speed * PANIC.factor : speed;
 }
 
 class HangarRound {
@@ -141,6 +211,7 @@ class HangarRound {
       map: HANGAR,
       sniperIds: this.#sniperIds,
       eye: { standing: BODY.standingEye, crouched: BODY.crouchedEye },
+      hitPoints: HIT_POINTS,
     };
   }
 
@@ -159,7 +230,10 @@ class HangarRound {
     if (input.jump && !player.jumpHeld) queueJump(player.body);
     player.jumpHeld = input.jump;
 
-    if (player.role !== 'sniper') return;
+    if (player.role !== 'sniper') {
+      player.sprintHeld = input.sprint;
+      return;
+    }
     player.zoom = input.zoom;
     // La visée est figée à l'instant du clic.
     if (pressed && !player.shot) {
@@ -247,6 +321,10 @@ class HangarRound {
         grounded: body.grounded,
         crouched: body.crouched,
         escaped: player.escaped,
+        hp: player.hp,
+        stamina: round(player.stamina),
+        sprinting: active && player.sprinting,
+        boosted: active && player.panic > 0,
         zoom: player.zoom,
         // Longueur du laser, arrêté par le décor seul ; 0 : pas de laser.
         beam: lasing ? round(this.#sceneryDistance(player, player)) : 0,
@@ -277,17 +355,19 @@ class HangarRound {
     for (const player of this.#reverseOrder ? fugitives.toReversed() : fugitives) {
       const { body } = player;
       setCrouched(body, player.actionHeld, HANGAR.boxes, fugitiveBodies);
+      updateStamina(player, dt);
       const { jumped } = stepBody(
         body,
         dt,
         worldMove(player.move, player.yaw),
-        body.crouched ? SPEEDS.crouched : SPEEDS.fugitive,
+        fugitiveSpeed(player),
         {
           boxes: HANGAR.boxes,
           bounds: live ? FUGITIVE_BOUNDS : START_BOUNDS,
           others: fugitiveBodies,
         },
       );
+      player.panic = Math.max(0, player.panic - dt);
       if (jumped) events.push({ type: 'jump', playerId: player.id });
     }
 
@@ -360,25 +440,24 @@ class HangarRound {
 
     let distance = this.#sceneryDistance(sniper, shot);
     let victim = null;
+    let zone = null;
     for (const fugitive of this.#active('fugitive')) {
-      const { x, y, z, height } = this.#targetAt(fugitive, viewTime);
-      const hit = rayCylinder(origin, direction, {
-        x,
-        z,
-        y0: y,
-        y1: y + height,
-        radius: BODY.radius,
-      });
-      if (hit !== null && hit < distance) {
-        distance = hit;
+      const hit = hitSilhouette(origin, direction, this.#targetAt(fugitive, viewTime));
+      if (hit !== null && hit.distance < distance) {
+        distance = hit.distance;
         victim = fugitive;
+        zone = hit.zone;
       }
     }
 
-    if (victim) {
-      victim.active = false;
+    const lethal = victim !== null && this.#damage(victim, zone);
+    if (lethal) {
       sniper.kills += 1;
-      eliminations.push({ playerId: victim.id, by: sniper.id });
+      eliminations.push({
+        playerId: victim.id,
+        by: sniper.id,
+        cause: zone === 'head' ? 'headshot' : 'shot',
+      });
     }
     events.push({
       type: 'shot',
@@ -390,7 +469,20 @@ class HangarRound {
         z: origin.z + direction.z * distance,
       }),
       hit: victim?.id ?? null,
+      zone,
+      lethal,
     });
+  }
+
+  // Blesse un Fuyard et indique s'il est éliminé. Un survivant s'élance, pris de panique.
+  #damage(victim, zone) {
+    victim.hp = zone === 'head' ? 0 : victim.hp - 1;
+    if (victim.hp > 0) {
+      victim.panic = PANIC.duration;
+      return false;
+    }
+    victim.active = false;
+    return true;
   }
 }
 
@@ -404,6 +496,25 @@ function shuffle(values, random) {
   return result;
 }
 
+// Un cycle de rotations : chaque joueur y passe Chasseur, dans un ordre tiré au sort.
+function createCycle(playerIds, snipersPerRound, random) {
+  // Seul : un tour en Fuyard sans Chasseur, puis un tour en Chasseur.
+  if (playerIds.length === 1) return [{ snipers: [] }, { snipers: [...playerIds] }];
+
+  const order = shuffle(playerIds, random);
+  const turns = [];
+  for (let start = 0; start < order.length; start += snipersPerRound) {
+    turns.push({ snipers: order.slice(start, start + snipersPerRound) });
+  }
+  // Nombre impair avec deux Chasseurs : le dernier duo est complété par tirage au sort.
+  const last = turns.at(-1);
+  if (last && last.snipers.length < snipersPerRound) {
+    const others = order.filter((id) => !last.snipers.includes(id));
+    last.snipers.push(others[random(others.length)]);
+  }
+  return turns;
+}
+
 // Suite des rotations d'un mini-jeu : l'ordre de passage des Chasseurs et le cumul des
 // performances.
 class RotationSeries {
@@ -414,26 +525,11 @@ class RotationSeries {
   #hunted = new Set();
   #stats = new Map();
 
-  constructor(playerIds, random = randomInt) {
+  constructor(playerIds, cycles, random) {
     this.#snipersPerRound = playerIds.length >= DOUBLE_SNIPER_FROM ? 2 : 1;
-
-    // Seul : un tour en Fuyard sans Chasseur, puis un tour en Chasseur.
-    if (playerIds.length === 1) {
-      this.#turns = [{ snipers: [] }, { snipers: [...playerIds] }];
-      return;
-    }
-
-    const order = shuffle(playerIds, random);
-    this.#turns = [];
-    for (let start = 0; start < order.length; start += this.#snipersPerRound) {
-      this.#turns.push({ snipers: order.slice(start, start + this.#snipersPerRound) });
-    }
-    // Nombre impair avec deux Chasseurs : le dernier duo est complété par tirage au sort.
-    const last = this.#turns.at(-1);
-    if (last && last.snipers.length < this.#snipersPerRound) {
-      const others = order.filter((id) => !last.snipers.includes(id));
-      last.snipers.push(others[random(others.length)]);
-    }
+    this.#turns = Array.from({ length: cycles }, () =>
+      createCycle(playerIds, this.#snipersPerRound, random),
+    ).flat();
   }
 
   // Rotations jouées et à venir.
@@ -506,16 +602,17 @@ export default Object.freeze({
   durationMs: ROUND_MS,
   prepMs: PREP_MS,
   roundUnit: 'Rotation',
-  allowSimulateEnd: true,
   rules: Object.freeze([
-    'Fuyards : traversez le hangar jusqu’au sas lumineux, sous la baie vitrée, en 60 secondes.',
+    'Fuyards : franchissez les trois zones du hangar jusqu’au sas aux balises vertes, en 90 secondes.',
+    'Armure : un tir au corps la brise, le second élimine. Un tir à la tête élimine d’un coup.',
     'Chacun son tour dans la baie : un ou deux Chasseurs par rotation, tout le monde y passe.',
-    'ZQSD ou flèches : se déplacer. Espace : sauter. Fuyards : maintenir E pour s’accroupir.',
-    'Chasseurs : clic gauche, tir plasma (recharge 1,5 s) ; clic droit, zoom et laser rouge.',
+    'ZQSD : bouger. Espace : sauter. Fuyards : Maj pour sprinter, E maintenu pour s’accroupir.',
+    'Chasseurs : maintenir le clic droit pour la lunette et le laser. Clic gauche : tirer (1,5 s).',
     'Cliquez pour prendre le contrôle de la souris, Échap pour la libérer.',
     'Évasion +3, élimination +2, premier évadé +1. Points officiels après la dernière rotation.',
   ]),
-  createSeries(playerIds, random) {
-    return new RotationSeries(playerIds, random);
+  // cycles : nombre de fois où chaque joueur passe Chasseur.
+  createSeries(playerIds, { cycles = 1, random = randomInt } = {}) {
+    return new RotationSeries(playerIds, cycles, random);
   },
 });

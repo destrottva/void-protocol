@@ -12,6 +12,10 @@
 
   <main id="ui">
     <div class="toolbar">
+      <button type="button" id="btn-admin" class="small gold" aria-expanded="false" aria-controls="admin-menu" title="Commandes de l’Admin" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/></svg>
+        Admin
+      </button>
       <button type="button" id="btn-leave" class="small danger" hidden>Quitter la partie</button>
       <button type="button" id="btn-fullscreen" class="small" title="F11">⛶ Plein écran</button>
       <button type="button" id="btn-mute" class="small" aria-pressed="false">🔊 Son activé</button>
@@ -28,13 +32,13 @@
           <div id="color-grid" class="color-grid" role="radiogroup" aria-label="Couleur de combinaison"></div>
           <button type="submit" class="primary">Continuer</button>
         </form>
-        <details class="admin">
-          <summary>Mode admin</summary>
-          <form id="admin-form" novalidate>
-            <input id="admin-key" type="password" maxlength="128" autocomplete="off" spellcheck="false" placeholder="Clé admin">
+        <details class="developer">
+          <summary>Mode développeur</summary>
+          <form id="developer-form" novalidate>
+            <input id="developer-key" type="password" maxlength="128" autocomplete="off" spellcheck="false" placeholder="Clé développeur">
             <button type="submit" class="small">Activer</button>
           </form>
-          <p id="admin-status" class="waiting" aria-live="polite"></p>
+          <p id="developer-status" class="waiting" aria-live="polite"></p>
         </details>
         <button type="button" id="btn-quit" class="link">Quitter le jeu</button>
       </div>
@@ -56,46 +60,78 @@
     </section>
 
     <section id="screen-lobby" class="screen" hidden>
-      <div class="panel wide lobby">
-        <div class="lobby-header">
-          <div>
+      <div class="panel lobby">
+        <header class="lobby-header">
+          <div class="logo mini">VOID<span>PROTOCOL</span></div>
+          <div class="room-id">
             <span class="label">Code du salon</span>
-            <div id="lobby-code" class="room-code"></div>
+            <strong id="lobby-code" class="room-code"></strong>
+            <button type="button" id="btn-copy" class="small">Copier</button>
           </div>
-          <button type="button" id="btn-copy">Copier</button>
-        </div>
+          <button type="button" id="btn-lobby-leave" class="small danger">Quitter le salon</button>
+        </header>
+
         <div class="lobby-columns">
           <div class="lobby-column">
-            <h3>Équipage <span id="player-count" class="count"></span></h3>
-            <ul id="lobby-players" class="player-grid"></ul>
-          </div>
-          <div class="lobby-column">
-            <h3>Configuration de la partie</h3>
-            <fieldset id="lobby-settings" class="settings">
-              <div class="mode-choice" role="radiogroup" aria-label="Mode de jeu">
-                <label><input type="radio" name="game-mode" value="tournament"><span>Tournoi aléatoire</span></label>
-                <label><input type="radio" name="game-mode" value="custom"><span>Sélection personnalisée</span></label>
-              </div>
-              <div id="tournament-options" class="mode-options">
-                <label class="field">Nombre de manches <select id="game-count"></select></label>
-                <p class="hint">Les mini-jeux sont tirés au hasard au lancement.</p>
-              </div>
-              <div id="custom-options" class="mode-options">
-                <div id="game-selection" class="game-selection"></div>
-                <p class="hint">Chaque mini-jeu coché est joué une fois, dans cet ordre.</p>
-              </div>
-              <label class="field">Joueurs maximum <select id="max-players"></select></label>
+            <div class="column-title">
+              <h3>Équipage <span id="player-count" class="count"></span></h3>
               <div id="bot-buttons" class="bot-buttons">
                 <button type="button" id="btn-add-bot" class="small">+ Ajouter un Bot</button>
-                <button type="button" id="btn-remove-bot" class="small danger">- Retirer un Bot</button>
+                <button type="button" id="btn-remove-bot" class="small danger">- Retirer</button>
               </div>
+            </div>
+            <ul id="lobby-players" class="crew"></ul>
+            <div class="chat">
+              <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
+              <div id="chat-emotes" class="emotes" aria-label="Émotes"></div>
+              <form id="chat-form" novalidate>
+                <input id="chat-input" type="text" maxlength="120" autocomplete="off" placeholder="Message à l’équipage…" aria-label="Message à l’équipage">
+                <button type="submit" class="small">Envoyer</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="lobby-column">
+            <div class="column-title">
+              <h3>Configuration de la partie</h3>
+              <span id="settings-readonly" class="badge" hidden>Lecture seule</span>
+            </div>
+            <fieldset id="lobby-settings" class="settings">
+              <div class="mode-choice" role="radiogroup" aria-label="Mode de jeu">
+                <label>
+                  <input type="radio" name="game-mode" value="tournament">
+                  <span><strong>Mode Tournoi (Aléatoire)</strong><small>Mini-jeux tirés au hasard au lancement</small></span>
+                </label>
+                <label>
+                  <input type="radio" name="game-mode" value="custom">
+                  <span><strong>Sélection sur-mesure</strong><small>Vous choisissez les mini-jeux</small></span>
+                </label>
+              </div>
+              <div id="tournament-options" class="field">
+                <span>Mini-jeux dans le tournoi</span>
+                <div id="game-count" class="segmented" role="radiogroup" aria-label="Mini-jeux dans le tournoi"></div>
+              </div>
+              <div id="custom-options">
+                <div id="game-selection" class="game-selection"></div>
+              </div>
+              <div class="field">
+                <span>Manches par mini-jeu</span>
+                <div id="rounds-per-game" class="segmented" role="radiogroup" aria-label="Manches par mini-jeu"></div>
+              </div>
+              <div class="field">
+                <span>Capacité du salon</span>
+                <div id="max-players" class="segmented" role="radiogroup" aria-label="Capacité du salon"></div>
+              </div>
+              <p class="hint">Pour la Traversée, une manche correspond à un cycle complet de rotations.</p>
             </fieldset>
+            <div class="lobby-launch">
+              <p id="lobby-warning" class="warning" role="status" hidden>Sélectionnez au moins un mini-jeu</p>
+              <p id="settings-summary" class="summary"></p>
+              <button type="button" id="btn-start" class="primary start">Lancer la partie</button>
+              <p id="lobby-waiting" class="waiting">En attente du lancement par l’Admin…</p>
+            </div>
           </div>
         </div>
-        <p id="lobby-warning" class="warning" role="status" hidden>Sélectionnez au moins un mini-jeu</p>
-        <button type="button" id="btn-start" class="primary">Lancer la partie</button>
-        <p id="lobby-waiting" class="waiting">En attente du lancement par l’hôte…</p>
-        <button type="button" id="btn-lobby-leave" class="link">Quitter le salon</button>
       </div>
     </section>
 
@@ -107,6 +143,7 @@
         <div class="progress"><div id="rules-bar"></div></div>
         <p id="rules-seconds" class="waiting"></p>
         <button type="button" id="btn-ready" class="primary ready">Prêt</button>
+        <ul id="rules-crew" class="ready-crew"></ul>
         <p id="rules-ready" class="waiting" aria-live="polite"></p>
       </div>
     </section>
@@ -115,7 +152,9 @@
       <!-- Placés en premier : le reste de l'affichage se dessine par-dessus. -->
       <div id="hud-blind" class="blind" hidden></div>
       <div id="hud-zoom" class="vignette" hidden></div>
+      <div id="hud-damage" class="damage" aria-hidden="true"></div>
       <div id="hud-crosshair" class="crosshair" hidden></div>
+      <div id="hud-hitmarker" class="hitmarker" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div class="hud-top">
         <span id="hud-round" class="label"></span>
         <strong id="hud-game"></strong>
@@ -145,6 +184,22 @@
         <p id="briefing-mission"></p>
       </div>
       <div id="hud-lock" class="lock-hint" hidden>Cliquez pour prendre le contrôle</div>
+      <div id="hud-vitals" class="vitals" hidden>
+        <div id="hud-armor" class="armor">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path class="armor-whole" d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/>
+            <path class="armor-crack" d="M13 3 9 10.5l4 2L10 21"/>
+          </svg>
+          <div>
+            <strong id="hud-armor-label"></strong>
+            <small id="hud-armor-detail"></small>
+          </div>
+        </div>
+        <div id="hud-endurance" class="endurance">
+          <span>Endurance <kbd>Maj</kbd></span>
+          <div class="progress"><div id="hud-stamina"></div></div>
+        </div>
+      </div>
       <div class="hud-bottom">
         <div id="hud-action" class="cooldown">
           <span id="hud-action-label">Poussée</span>
@@ -152,7 +207,6 @@
         </div>
         <p id="hud-controls"></p>
       </div>
-      <button type="button" id="btn-simulate" class="small discreet" hidden>Simuler fin de manche</button>
       <aside id="debug-panel" class="debug" hidden>
         <strong>DEBUG DE LA MAP</strong>
         <label><input type="checkbox" id="debug-overlay"> Indices, zones d’appui, hitboxes</label>
@@ -190,12 +244,26 @@
           </thead>
           <tbody id="podium-body"></tbody>
         </table>
-        <button type="button" id="btn-replay" class="primary">Rejouer</button>
-        <p id="podium-waiting" class="waiting">En attente de l’hôte pour rejouer…</p>
+        <button type="button" id="btn-return" class="primary">Retour au lobby</button>
+        <p id="podium-waiting" class="waiting">En attente du retour au lobby par l’Admin…</p>
         <button type="button" id="btn-podium-leave" class="link">Quitter le salon</button>
       </div>
     </section>
 
+    <!-- Menu de l'Admin : la classe panel empêche ses clics d'atteindre le jeu. -->
+    <aside id="admin-menu" class="panel admin-menu" hidden>
+      <header>
+        <strong>Commandes Admin</strong>
+        <button type="button" id="btn-admin-close" class="link" aria-label="Fermer">✕</button>
+      </header>
+      <button type="button" id="btn-admin-end">Terminer la manche</button>
+      <button type="button" id="btn-admin-lobby" class="danger">Retour au lobby (tous)</button>
+      <span class="label">Exclure un joueur absent</span>
+      <ul id="admin-players"></ul>
+      <p id="admin-empty" class="waiting">Aucun autre joueur.</p>
+    </aside>
+
+    <ul id="killfeed" class="killfeed" aria-live="polite"></ul>
     <div id="countdown" class="countdown" hidden></div>
     <div id="connection" class="connection">
       <strong id="connection-title" role="status">Connexion au serveur…</strong>

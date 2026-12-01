@@ -5,6 +5,8 @@
 import * as THREE from '../engine/three.js';
 
 const FOV = 70;
+// Champ élargi pendant un sprint ou une poussée d'adrénaline.
+const SPRINT_FOV = 77;
 const ZOOM_FOV = 20;
 // Vitesses de lissage (par seconde) de la focale et de la hauteur des yeux.
 const ZOOM_RATE = 14;
@@ -14,9 +16,14 @@ const MUZZLE_DROP = 0.25;
 // Le tir du joueur démarre un peu plus loin et plus fin pour ne pas masquer sa visée.
 const OWN_MUZZLE = Object.freeze({ forward: 2, drop: 0.35, radius: 0.015 });
 const LASER_RADIUS = 0.025;
+// Laser vu par son auteur dans la lunette : un fil qui part du bas de l'écran, sans point
+// d'impact pour ne pas masquer la cible.
+const SIGHT = Object.freeze({ forward: 3, drop: 0.45, side: 0.15, radius: 0.004, opacity: 0.6 });
 const LASER_COLOR = '#ff1f3d';
 const PLASMA_COLOR = '#6ff4ff';
 const ESCAPE_COLOR = '#3dffb0';
+const ARMOR_COLOR = '#ffb52b';
+const HEADSHOT_COLOR = '#ff2442';
 const UP = new THREE.Vector3(0, 1, 0);
 
 // Commandes de chaque rôle (voir core/input.js). blindDuringPrep : visée bloquée et écran
@@ -24,9 +31,10 @@ const UP = new THREE.Vector3(0, 1, 0);
 const ROLES = Object.freeze({
   sniper: Object.freeze({
     title: 'CHASSEUR',
-    mission: 'Écran masqué jusqu’au départ. Abattez les Fuyards avant qu’ils n’atteignent le sas.',
+    mission:
+      'Écran masqué jusqu’au départ. Maintenez le clic droit pour viser : une balle à la tête élimine, deux au corps.',
     controlsHint:
-      'ZQSD / flèches : bouger · Clic gauche : tir plasma · Clic droit : zoom et laser · Échap : libérer la souris',
+      'ZQSD / flèches : bouger · Clic gauche : tir plasma · Clic droit (maintenir) : lunette et laser · Échap : libérer la souris',
     blindDuringPrep: true,
     controls: Object.freeze({
       mouseAction: true,
@@ -37,9 +45,10 @@ const ROLES = Object.freeze({
   }),
   fugitive: Object.freeze({
     title: 'FUYARD',
-    mission: 'Rejoignez le sas, sous la baie vitrée, en avançant de couverture en couverture.',
+    mission:
+      'Traversez les trois zones jusqu’au sas, sous la baie vitrée. Votre armure encaisse un seul tir au corps.',
     controlsHint:
-      'ZQSD / flèches : bouger · Espace : sauter · E (maintenir) : s’accroupir · Échap : libérer la souris',
+      'ZQSD / flèches : bouger · Maj : sprint · Espace : sauter · E (maintenir) : s’accroupir · Échap : libérer la souris',
     blindDuringPrep: false,
     controls: Object.freeze({
       mouseAction: false,
@@ -89,6 +98,11 @@ export function createHangarView({ setup, selfId, effects, readLook }) {
     group.add(laser.beam, laser.dot);
     lasers.set(id, laser);
   }
+  const sight = role === 'sniper' ? createLaser() : null;
+  if (sight) {
+    sight.beam.material.opacity = SIGHT.opacity;
+    group.add(sight.beam);
+  }
 
   // immersed : le joueur est encore en jeu et voit par les yeux de son avatar.
   let immersed = false;
@@ -99,6 +113,14 @@ export function createHangarView({ setup, selfId, effects, readLook }) {
   const start = new THREE.Vector3();
   const end = new THREE.Vector3();
 
+  // Étire un faisceau entre deux points (to est modifié).
+  function stretch(beam, from, to, radius) {
+    beam.position.copy(from).add(to).multiplyScalar(0.5);
+    beam.scale.set(radius, from.distanceTo(to), radius);
+    beam.quaternion.setFromUnitVectors(UP, to.sub(from).normalize());
+  }
+
+  // Laser d'un autre Chasseur, tel que le serveur le décrit.
   function drawLaser({ beam, dot }, player) {
     const visible = Boolean(player?.alive && player.beam > 0);
     beam.visible = visible;
@@ -109,10 +131,24 @@ export function createHangarView({ setup, selfId, effects, readLook }) {
     end.copy(start).addScaledVector(direction, player.beam);
     start.y -= MUZZLE_DROP;
     dot.position.copy(end);
-    const length = start.distanceTo(end);
-    beam.position.copy(start).add(end).multiplyScalar(0.5);
-    beam.scale.set(LASER_RADIUS, length, LASER_RADIUS);
-    beam.quaternion.setFromUnitVectors(UP, end.sub(start).normalize());
+    stretch(beam, start, end, LASER_RADIUS);
+  }
+
+  // Son propre laser : longueur donnée par le serveur, direction du regard sans délai.
+  function drawSight() {
+    const look = readLook();
+    const self = shownSelf;
+    const visible = Boolean(immersed && look.zoom && self?.beam > SIGHT.forward);
+    sight.beam.visible = visible;
+    if (!visible) return;
+    aimDirection(look.yaw, look.pitch, direction);
+    end.set(self.x, self.y + eyeHeight, self.z);
+    start.copy(end).addScaledVector(direction, SIGHT.forward);
+    start.x += Math.cos(look.yaw) * SIGHT.side;
+    start.y -= SIGHT.drop;
+    start.z -= Math.sin(look.yaw) * SIGHT.side;
+    end.addScaledVector(direction, self.beam);
+    stretch(sight.beam, start, end, SIGHT.radius);
   }
 
   // Les Chasseurs ne voient ni pseudo ni repère au sol ; entre Fuyards, le décor cache les
@@ -137,7 +173,21 @@ export function createHangarView({ setup, selfId, effects, readLook }) {
     }
     from.y -= own ? OWN_MUZZLE.drop : MUZZLE_DROP;
     effects.tracer(from, to, PLASMA_COLOR, own ? OWN_MUZZLE.radius : undefined);
-    effects.burst(to, PLASMA_COLOR, { count: 22, size: 0.18, speed: 4, duration: 0.45 });
+    // Touché, le joueur voit son écran réagir : une gerbe devant ses yeux l'aveuglerait.
+    if (!(immersed && event.hit === selfId)) showImpact(to, event);
+  }
+
+  // Impact selon ce qui est touché : tête, armure ou décor.
+  function showImpact(position, { hit, zone }) {
+    if (!hit) {
+      effects.burst(position, PLASMA_COLOR, { count: 22, size: 0.18, speed: 4, duration: 0.45 });
+    } else if (zone === 'head') {
+      effects.burst(position, HEADSHOT_COLOR, { count: 60, size: 0.24, speed: 6, duration: 0.8 });
+      effects.burst(position, '#ffffff', { count: 18, size: 0.14, speed: 3, duration: 0.35 });
+    } else {
+      effects.burst(position, ARMOR_COLOR, { count: 32, size: 0.18, speed: 5, duration: 0.55 });
+      effects.burst(position, '#ffffff', { count: 12, size: 0.12, speed: 3, duration: 0.3 });
+    }
   }
 
   return {
@@ -167,9 +217,9 @@ export function createHangarView({ setup, selfId, effects, readLook }) {
       }
 
       for (const [id, laser] of lasers) {
-        // Le Chasseur a son viseur : son propre laser n'est pas dessiné devant ses yeux.
         drawLaser(laser, immersed && id === selfId ? null : shown.get(id));
       }
+      if (sight) drawSight();
     },
 
     // La position suit l'affichage interpolé ; le regard répond sans délai à la souris.
@@ -179,7 +229,8 @@ export function createHangarView({ setup, selfId, effects, readLook }) {
       camera.position.set(shownSelf.x, shownSelf.y + eyeHeight, shownSelf.z);
       camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ');
 
-      const target = role === 'sniper' && look.zoom ? ZOOM_FOV : FOV;
+      let target = shownSelf.sprinting || shownSelf.boosted ? SPRINT_FOV : FOV;
+      if (role === 'sniper' && look.zoom) target = ZOOM_FOV;
       let fov = camera.fov + (target - camera.fov) * smoothing(ZOOM_RATE, delta);
       if (Math.abs(target - fov) < 0.05) fov = target;
       if (fov !== camera.fov) {
@@ -207,6 +258,11 @@ export function createHangarView({ setup, selfId, effects, readLook }) {
       const self = state.players.find((player) => player.id === selfId);
       const running = state.players.filter((p) => p.alive && !snipers.has(p.id)).length;
       const aiming = immersed && !(prep && profile.blindDuringPrep);
+      // Sans lunette, le Chasseur n'a aucun réticule.
+      const zoomed = aiming && role === 'sniper' && readLook().zoom;
+      let crosshair = null;
+      if (zoomed) crosshair = 'sniper';
+      else if (aiming && role === 'fugitive') crosshair = 'fugitive';
       let spectatorTitle = 'SPECTATEUR';
       if (self?.escaped) spectatorTitle = 'SAUVÉ !';
       else if (self && !self.alive) spectatorTitle = 'ÉLIMINÉ';
@@ -224,8 +280,18 @@ export function createHangarView({ setup, selfId, effects, readLook }) {
         role: self ? { id: role, title: profile.title } : null,
         spectatorTitle,
         immersed,
-        crosshair: aiming ? role : null,
-        zoomed: aiming && role === 'sniper' && readLook().zoom,
+        crosshair,
+        zoomed,
+        vitals:
+          immersed && role === 'fugitive' && self
+            ? {
+                hp: self.hp,
+                maxHp: setup.hitPoints,
+                stamina: self.stamina,
+                sprinting: self.sprinting,
+                boosted: self.boosted,
+              }
+            : null,
         // Réservé aux joueurs en jeu : un joueur revenu pendant la préparation attend la
         // rotation suivante sans être masqué.
         briefing:

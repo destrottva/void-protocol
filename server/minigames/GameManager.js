@@ -2,18 +2,22 @@
 // règles -> compte à rebours -> manche -> scores -> ... -> podium.
 //
 // Contrat d'un module de mini-jeu :
-//   { id, name, rules, durationMs, allowSimulateEnd, create(playerIds) }
+//   { id, name, rules, durationMs, create(playerIds) }
 // create() renvoie une manche exposant :
 //   getSetup(), setInput(playerId, input, live), removePlayer(playerId),
-//   step(dt, { live, timeMs }) -> { events, eliminations: [{ playerId, by }] }, getState()
+//   step(dt, { live, timeMs }) -> { events, eliminations: [{ playerId, by, cause }] },
+//   getState()
+// cause précise comment un joueur est éliminé (killfeed) : 'fall', 'shot' ou 'headshot'.
+// Le gestionnaire ajoute 'disconnect' pour un départ en pleine manche.
 //
 // Compléments facultatifs du module :
 //   prepMs : préparation à la place du simple compte à rebours. La simulation tourne déjà
 //     (live: false) et le « 3, 2, 1 » n'occupe que les dernières secondes.
 //   roundUnit : nom d'une manche à l'écran (« Manche » par défaut).
-//   createSeries(playerIds), à la place de create() : le mini-jeu fixe lui-même sa suite
-//     de manches, précédée d'un seul écran des règles, et les points ne sont distribués
-//     qu'une fois, à la fin. La série expose :
+//   createSeries(playerIds, { cycles }), à la place de create() : le mini-jeu fixe
+//     lui-même sa suite de manches (cycles : réglage « manches par mini-jeu » du salon),
+//     précédée d'un seul écran des règles, et les points ne sont distribués qu'une fois,
+//     à la fin. La série expose :
 //       roundCount,
 //       nextRound(connectedIds) -> { playerIds, round } ou null quand elle est terminée,
 //       recordRound(round.getReport()),
@@ -23,14 +27,14 @@
 //   isOver() : la manche décide elle-même de sa fin avant le temps limite.
 //   getReport() : bilan transmis à la série.
 //   getGameState() : état propre au mini-jeu, ajouté à game:state sous la clé `game`.
-//   debug(action) : actions réservées aux administrateurs.
+//   debug(action) : actions réservées au mode développeur.
 //
 // Pilote des bots, facultatif : un module par mini-jeu exportant
 //   createPilot({ playerId, setup, shared }) -> { think(state, dt) -> entrée de game:input }
 // Il y a un pilote par bot et par manche ; shared est un objet commun aux pilotes d'une même
 // manche. À chaque pas, le pilote reçoit l'état diffusé aux joueurs (comme game:state).
 
-import { ROUNDS_PER_GAME, TICK_RATE, TIMINGS } from '../config.js';
+import { TICK_RATE, TIMINGS } from '../config.js';
 import hangarEscape from './HangarEscape.js';
 import { createPilot as createHangarPilot } from './HangarEscapeBot.js';
 import HolographicProtocols from './HolographicProtocols.js';
@@ -82,10 +86,11 @@ export function buildPlaylist(
   return playlist;
 }
 
-// Série classique : un nombre fixe de manches, des points à la fin de chacune.
-function createClassicSeries(game) {
+// Série classique : le nombre de manches choisi dans le salon, des points à la fin de
+// chacune.
+function createClassicSeries(game, roundCount) {
   return {
-    roundCount: ROUNDS_PER_GAME,
+    roundCount,
     nextRound: (connectedIds) => ({
       playerIds: connectedIds,
       round: game.create(connectedIds),
@@ -95,6 +100,8 @@ function createClassicSeries(game) {
 
 export class Tournament {
   #playlist;
+  // Réglage du salon, fixé au lancement.
+  #roundsPerGame;
   #getPlayers;
   #broadcast;
   #onScoresChanged;
@@ -120,10 +127,12 @@ export class Tournament {
   #standings = [];
 
   // playlist : les mini-jeux à enchaîner (voir buildPlaylist).
+  // roundsPerGame : manches jouées par mini-jeu avant de passer au suivant.
   // getPlayers() renvoie [{ id, name, color, connected, bot }] dans l'ordre d'arrivée.
   // broadcast(event, payload) diffuse à tout le salon.
-  constructor({ playlist, getPlayers, broadcast, onScoresChanged }) {
+  constructor({ playlist, roundsPerGame, getPlayers, broadcast, onScoresChanged }) {
     this.#playlist = playlist;
+    this.#roundsPerGame = roundsPerGame;
     this.#getPlayers = getPlayers;
     this.#broadcast = broadcast;
     this.#onScoresChanged = onScoresChanged;
@@ -172,7 +181,6 @@ export class Tournament {
     if (this.#phase === 'countdown' || this.#phase === 'playing') {
       payload.setup = this.#round.getSetup();
       payload.state = this.#buildState();
-      payload.canSimulateEnd = game.allowSimulateEnd;
     }
     if (this.#phase === 'scores') {
       payload.results = this.#results;
@@ -191,13 +199,15 @@ export class Tournament {
     this.#round.setInput(playerId, input, this.#phase === 'playing');
   }
 
-  // Un joueur qui se déconnecte est éliminé de la manche en cours, sauf si la manche juge
-  // que son départ ne compte pas comme tel.
+  // Un joueur qui se déconnecte, part ou est exclu est éliminé de la manche en cours, sauf
+  // si la manche juge que son départ ne compte pas comme tel.
   handleDisconnect(playerId) {
     if (this.#phase !== 'countdown' && this.#phase !== 'playing') return;
+    if (!this.#participants.has(playerId)) return;
+    this.#pilots.delete(playerId);
     if (this.#round.removePlayer(playerId) !== false) {
       // Entre deux pas de simulation : après le dernier pas, avant le suivant.
-      this.#eliminate(playerId, null, this.#tick + 0.5);
+      this.#eliminate({ playerId, by: null, cause: 'disconnect' }, this.#tick + 0.5);
     }
     this.#broadcast('game:state', this.#buildState());
   }
@@ -236,13 +246,16 @@ export class Tournament {
     });
   }
 
-  simulateEnd() {
-    if (this.#phase !== 'playing' || !this.#game.allowSimulateEnd) return false;
+  // Fin de manche forcée par l'Admin, pendant son compte à rebours ou son déroulement.
+  // Renvoie false si aucune manche n'est en cours.
+  forceEnd() {
+    if (this.#phase !== 'countdown' && this.#phase !== 'playing') return false;
+    this.#broadcast('game:state', this.#buildState());
     this.#endRound();
     return true;
   }
 
-  // Action de debug d'un administrateur sur la manche en cours. Renvoie false si refusée.
+  // Action de debug (mode développeur) sur la manche en cours. Renvoie false si refusée.
   debug(action) {
     if (this.#phase !== 'playing' || typeof this.#round?.debug !== 'function') return false;
     if (!this.#round.debug(action)) return false;
@@ -257,10 +270,10 @@ export class Tournament {
     // Sur l'écran des règles, la manche annoncée est celle qui va commencer.
     const roundNumber = this.#phase === 'rules' ? this.#roundNumber + 1 : this.#roundNumber;
     // Une série propre n'est connue qu'à la fin des règles.
-    const roundsPerGame = ownSeries ? (this.#series?.roundCount ?? null) : ROUNDS_PER_GAME;
+    const roundsPerGame = ownSeries ? (this.#series?.roundCount ?? null) : this.#roundsPerGame;
     const closesGame = ownSeries
       ? this.#phase === 'scores' && !this.#interim
-      : roundNumber === ROUNDS_PER_GAME;
+      : roundNumber === this.#roundsPerGame;
     return {
       gameNumber,
       gameCount: this.#playlist.length,
@@ -320,7 +333,9 @@ export class Tournament {
     const game = this.#game;
     const players = this.#getPlayers().filter((player) => player.connected);
     const connectedIds = players.map((player) => player.id);
-    this.#series ??= game.createSeries?.(connectedIds) ?? createClassicSeries(game);
+    this.#series ??=
+      game.createSeries?.(connectedIds, { cycles: this.#roundsPerGame }) ??
+      createClassicSeries(game, this.#roundsPerGame);
 
     const next = this.#series.nextRound(connectedIds);
     if (!next) {
@@ -434,7 +449,7 @@ export class Tournament {
     this.#tick += 1;
     const { events, eliminations } = this.#round.step(dt, { live, timeMs: this.#timeMs() });
     for (const event of events) this.#broadcast('game:event', event);
-    for (const { playerId, by } of eliminations) this.#eliminate(playerId, by, this.#tick);
+    for (const elimination of eliminations) this.#eliminate(elimination, this.#tick);
 
     const { durationMs, prepMs = 0 } = this.#game;
     const timeIsUp = this.#tick >= toTicks(prepMs + durationMs);
@@ -451,7 +466,7 @@ export class Tournament {
     else this.#announcePreparation(remaining);
   }
 
-  #eliminate(playerId, by, tick) {
+  #eliminate({ playerId, by, cause }, tick) {
     const victim = this.#participants.get(playerId);
     if (!victim || victim.eliminatedTick !== null) return;
     victim.eliminatedTick = tick;
@@ -461,6 +476,7 @@ export class Tournament {
       type: 'eliminated',
       playerId,
       by: attacker ? attacker.id : null,
+      cause,
     });
   }
 
@@ -499,8 +515,11 @@ export class Tournament {
       return;
     }
 
-    const ranked = rankRound([...this.#participants.values()]);
+    // Une manche arrêtée avant son départ n'a pas été jouée : ni place ni point.
+    const ranked =
+      this.#phase === 'playing' ? rankRound([...this.#participants.values()]) : [];
     this.#addToTotals(ranked);
+    const rankedIds = new Set(ranked.map((entry) => entry.id));
 
     this.#showScores(
       [
@@ -514,7 +533,7 @@ export class Tournament {
           survived: entry.eliminatedTick === null,
         })),
         ...this.#getPlayers()
-          .filter((player) => !this.#participants.has(player.id))
+          .filter((player) => !rankedIds.has(player.id))
           .map((player) => ({
             id: player.id,
             name: player.name,
@@ -613,7 +632,7 @@ export class Tournament {
       this.#startCountdown();
       return;
     }
-    if (!this.#hasOwnSeries && this.#roundNumber < ROUNDS_PER_GAME) {
+    if (!this.#hasOwnSeries && this.#roundNumber < this.#series.roundCount) {
       this.#startRules();
       return;
     }

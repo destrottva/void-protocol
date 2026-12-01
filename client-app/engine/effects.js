@@ -1,13 +1,33 @@
-// Effets éphémères : désintégration à l'élimination, onde de poussée, éclairs, étincelles
-// et trait de tir.
+// Effets éphémères : désintégration à l'élimination, onde de poussée, éclairs, onde de choc
+// au sol, étincelles et trait de tir.
 
 import { disposeObject } from './dispose.js';
 import * as THREE from './three.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const DOT_SIZE = 64;
+
+// Point lumineux aux bords doux, pour les particules.
+export function createDotTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = DOT_SIZE;
+  canvas.height = DOT_SIZE;
+  const context = canvas.getContext('2d');
+  const center = DOT_SIZE / 2;
+  const gradient = context.createRadialGradient(center, center, 0, center, center, center);
+  gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  gradient.addColorStop(0.35, 'rgba(255, 255, 255, 0.7)');
+  gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, DOT_SIZE, DOT_SIZE);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
 
 export function createEffects(parent) {
   const active = new Set();
+  const dot = createDotTexture();
 
   function add(object, duration, animate) {
     parent.add(object);
@@ -96,6 +116,73 @@ export function createEffects(parent) {
       add(holder, 0.3, (progress) => {
         arc.scale.setScalar(0.6 + progress * 2.1);
         material.opacity = 1 - progress;
+      });
+    },
+
+    // Onde de choc circulaire au sol, avec une couronne de poussière et des étincelles.
+    shockwave(position, color, { radius = 2.6 } = {}) {
+      const additive = {
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      };
+      const holder = new THREE.Group();
+      holder.position.copy(position);
+      // En plein saut, l'onde reste au sol.
+      holder.position.y = Math.min(position.y, 0) + 0.07;
+
+      const rings = [
+        { inner: 0.84, delay: 0, tint: color },
+        { inner: 0.93, delay: 0.09, tint: '#ffffff' },
+      ].map(({ inner, delay, tint }) => {
+        const material = new THREE.MeshBasicMaterial({
+          color: tint,
+          side: THREE.DoubleSide,
+          ...additive,
+        });
+        const mesh = new THREE.Mesh(new THREE.RingGeometry(inner, 1, 64), material);
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.scale.setScalar(0.001);
+        holder.add(mesh);
+        return { mesh, material, delay };
+      });
+
+      const clouds = [
+        { count: 44, tint: '#aebfff', size: 0.75, lift: 0.9, gravity: 0, opacity: 0.55 },
+        { count: 30, tint: color, size: 0.26, lift: 4.5, gravity: 9, opacity: 1 },
+      ].map(({ count, tint, size, lift, gravity, opacity }) => {
+        const positions = new Float32Array(count * 3);
+        const motes = Array.from({ length: count }, (_, i) => ({
+          angle: ((i + Math.random()) / count) * Math.PI * 2,
+          reach: radius * THREE.MathUtils.randFloat(0.6, 1.15),
+          lift: Math.random() * lift,
+        }));
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const material = new THREE.PointsMaterial({ color: tint, size, map: dot, ...additive });
+        const points = new THREE.Points(geometry, material);
+        points.frustumCulled = false;
+        holder.add(points);
+        return (progress, age) => {
+          const travel = 1 - (1 - progress) ** 2;
+          motes.forEach((mote, index) => {
+            positions[index * 3] = Math.cos(mote.angle) * mote.reach * travel;
+            positions[index * 3 + 1] = Math.max(0, mote.lift * age - gravity * age * age);
+            positions[index * 3 + 2] = Math.sin(mote.angle) * mote.reach * travel;
+          });
+          geometry.attributes.position.needsUpdate = true;
+          material.opacity = opacity * (1 - progress);
+        };
+      });
+
+      add(holder, 0.6, (progress, age) => {
+        for (const { mesh, material, delay } of rings) {
+          const local = Math.min(1, Math.max(0, (progress - delay) / (1 - delay)));
+          mesh.scale.setScalar(Math.max(0.001, (1 - (1 - local) ** 3) * radius));
+          material.opacity = 1 - local;
+        }
+        for (const animate of clouds) animate(progress, age);
       });
     },
 

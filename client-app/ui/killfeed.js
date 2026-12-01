@@ -1,0 +1,46 @@
+// Fil des événements d'une manche, en haut à droite : éliminations, chutes et évasions.
+
+import { $, element } from './dom.js';
+
+const LIFETIME_MS = 6000;
+const MAX_ENTRIES = 5;
+
+function name(player) {
+  const node = element('b', '', player?.name ?? 'Un pilote');
+  if (player?.color) node.style.setProperty('--player', player.color);
+  return node;
+}
+
+// Fragments affichés pour un événement ; les tournures évitent tout accord de genre.
+function describe({ victim, killer, cause, self }) {
+  if (cause === 'escaped') return [name(victim), ' a atteint le sas'];
+  if (cause === 'disconnect') return [name(victim), ' a quitté la partie'];
+  if (killer) {
+    const parts = [name(killer), ' a éliminé ', name(victim)];
+    if (cause === 'headshot') parts.push(element('em', 'tag headshot', '(Headshot)'));
+    if (cause === 'fall') parts.push(element('em', 'tag', '(Chute)'));
+    return parts;
+  }
+  if (cause === 'fall') return [name(victim), ' a chuté dans le vide'];
+  return [name(victim), self ? ' : vous êtes hors jeu' : ' est hors jeu'];
+}
+
+export function createKillfeed() {
+  return {
+    // entry : { victim, killer, cause, self, involved } ; victim et killer sont des joueurs
+    // du salon ({ name, color }), involved signale que le joueur local est concerné.
+    add(entry) {
+      const line = element('li', entry.involved ? 'involved' : '');
+      line.classList.toggle('headshot', entry.cause === 'headshot');
+      line.classList.toggle('saved', entry.cause === 'escaped');
+      line.append(...describe(entry));
+      const feed = $('killfeed');
+      feed.append(line);
+      while (feed.children.length > MAX_ENTRIES) feed.firstElementChild.remove();
+      setTimeout(() => line.remove(), LIFETIME_MS);
+    },
+    clear() {
+      $('killfeed').replaceChildren();
+    },
+  };
+}

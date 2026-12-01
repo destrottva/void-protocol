@@ -14,10 +14,10 @@ Le code du jeu tient dans **exactement 2 dossiers**. Aucun autre dossier de code
 
 ```
 server/                      Serveur de jeu
-  server.js                  Point d'entrée : Express, Socket.io, CORS, limite de débit
+  server.js                  Point d'entrée : Express, Socket.io, CORS, limites de débit
   config.js                  Constantes de règles (salons, tournoi, durées, points)
   validation.js              Validation de tous les messages reçus
-  RoomManager.js             Salons, hôte, réglages, déconnexion et reconnexion
+  RoomManager.js             Salons, Admin, réglages, chat, bots, déconnexion et reconnexion
   package.json
   package-lock.json
   minigames/                 Un module par mini-jeu + gestionnaire central
@@ -26,7 +26,7 @@ server/                      Serveur de jeu
     HolographicProtocols.js  Mini-jeu « Protocoles Holographiques »
     HolographicProtocolsBot.js  Pilote des bots de « Protocoles Holographiques »
     HangarEscape.js          Mini-jeu « Traversée sous Haute Surveillance » et ses rotations
-    HangarMap.js             Carte du hangar : obstacles, poste de tir, sas
+    HangarMap.js             Carte du hangar : zones, obstacles, poste de tir, sas
     HangarEscapeBot.js       Pilotes des bots du hangar : Fuyard et Chasseur
     HangarPaths.js           Grille de déplacement des bots du hangar : visibilité et chemins
     shared/
@@ -56,11 +56,17 @@ client-app/                  Application de bureau
     dispose.js               Libération des ressources 3D
   ui/
     ui.js                    Écrans, HUD, tableaux, podium
+    lobby.js                 Salon : équipage, réglages de la partie, chat et émotes
+    admin.js                 Menu Admin en jeu
+    killfeed.js              Fil des éliminations pendant les manches
+    dom.js                   Outils DOM, boutons à confirmation, pseudos et badge Admin
     colors.js                Les 8 couleurs néon
   minigames/                 Un module par mini-jeu + gestionnaire central
     GameManager.js           Gestionnaire central et affichage interpolé des avatars
-    HolographicProtocols.js  Scène de « Protocoles Holographiques »
+    HolographicProtocols.js  Scène de « Protocoles Holographiques » : dalles et effets
     HangarEscape.js          Décor du hangar
+    HangarTextures.js        Textures du hangar dessinées sur des canvas
+    HangarLights.js          Éclairage du hangar : faisceaux, balises du sas, poussière
     HangarView.js            Vue subjective du hangar : caméra, lasers, tirs, HUD
 ```
 
@@ -74,13 +80,15 @@ versionnés. À la racine, le fichier `render.yaml` décrit l'hébergement du se
 - **Le serveur fait autorité** sur les positions, les collisions, les éliminations et les timers.
 - Le serveur ne fait jamais confiance au client : celui-ci envoie des intentions (entrées du
   joueur), le serveur les vérifie, calcule le résultat et le diffuse.
+- Les droits d'un joueur (Admin du salon, mode développeur) sont déterminés par le serveur à
+  partir de la connexion, jamais à partir du contenu d'un message.
 - Le serveur calcule aussi les classements et les points.
 - La simulation avance à pas fixe, 30 fois par seconde.
 - Routes HTTP : `GET /` (nom, état et nombre de salons en JSON) et `GET /health`
   (`200`, texte `OK`, pour l'hébergeur et pour vérifier que le serveur est réveillé).
 - Variable d'environnement `ADMIN_KEY` (secret, à saisir dans le tableau de bord Render ;
-  déclarée dans `render.yaml` avec `sync: false`) : clé du mode admin. Sans elle, le mode
-  admin est désactivé. Elle n'est jamais écrite dans le dépôt.
+  déclarée dans `render.yaml` avec `sync: false`) : clé du **mode développeur**. Sans elle, ce
+  mode est désactivé. Elle n'est jamais écrite dans le dépôt.
 - CORS accepte toutes les origines (`origin: '*'`), pour Express comme pour Socket.io :
   l'application Electron compilée charge ses pages depuis un fichier local.
 
@@ -90,6 +98,8 @@ versionnés. À la racine, le fichier `render.yaml` décrit l'hébergement du se
   Web Audio API. Aucun bundler.
 - Fenêtre 1920×1080 sans barre de menu, en plein écran par défaut (F11 pour basculer).
 - Les sons sont **synthétisés** avec la Web Audio API.
+- Interface en verre dépoli sombre à bordures néon. Aucune police externe ; les textes reçus
+  du réseau sont insérés avec `textContent` uniquement ; la CSP d'`index.html` reste stricte.
 - `SERVER_URL` est une constante isolée **en haut de `client.js`**. L'adresse du serveur
   n'est écrite nulle part ailleurs. Elle vise le serveur en ligne ; la ligne
   `http://localhost:3000` reste en commentaire juste au-dessus. Pour tester en local,
@@ -112,8 +122,14 @@ versionnés. À la racine, le fichier `render.yaml` décrit l'hébergement du se
     regard répond sans délai à la souris.
 - Three.js reste en **0.181** : les versions récentes ont retiré `PCFSoftShadowMap`
   (ombres douces).
-- `PLAYER_COLORS` (`server/config.js`) et la liste de `client-app/ui/colors.js` doivent
-  rester identiques.
+- Valeurs de `server/config.js` recopiées côté client, à garder identiques :
+
+| Serveur (`config.js`) | Client |
+|-----------------------|--------|
+| `PLAYER_COLORS` | `ui/colors.js` |
+| `MIN_ROOM_CAPACITY`, `MAX_ROOM_CAPACITY`, `TOURNAMENT_LENGTHS`, `ROUND_OPTIONS`, `CHAT_EMOTES` | `ui/lobby.js` |
+| `BOT_PREFIX` | `ui/ui.js` |
+| `ROOM_CODE_LENGTH`, `NAME_MAX_LENGTH`, `CHAT_MAX_LENGTH`, `ADMIN_KEY_MAX_LENGTH` | champs de saisie d'`index.html` |
 
 ### Lancement
 
@@ -141,6 +157,8 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 - Render fournit le port dans `PORT`.
 - Un envoi sur la branche déployée qui modifie `server/` ou `render.yaml` redéploie le
   serveur.
+- Le client et le serveur partagent le même protocole : après un changement d'événements,
+  redéployer le serveur et régénérer l'installateur.
 - Les salons vivent en mémoire : un redéploiement, un redémarrage ou une mise en veille les
   efface.
 - Limites de l'offre gratuite : mise en veille après 15 minutes sans trafic entrant, réveil
@@ -152,7 +170,7 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 ### Salons
 
 - Salons privés identifiés par un code de **4 lettres** majuscules.
-- **3 à 8 joueurs** au maximum, nombre choisi par l'hôte (8 par défaut). Il ne peut pas
+- **4 à 8 joueurs** au maximum, nombre choisi par l'Admin (8 par défaut). Il ne peut pas
   descendre sous le nombre de joueurs présents.
 - La partie peut être lancée dès **1 joueur**, pour tester seul.
 - Pseudo de 16 caractères au plus. Une couleur déjà prise est remplacée par la première
@@ -160,18 +178,54 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 - On ne rejoint pas un salon dont le tournoi est en cours.
 - Un salon sans joueur humain est détruit, même s'il reste des bots.
 
+### Écran du salon
+
+Deux colonnes :
+
+- **Équipage** : un emplacement par place du salon (`N / max`), occupé ou vide. L'Admin y
+  trouve les boutons « + Ajouter un bot » et « - Retirer », et, sur chaque emplacement occupé
+  par un autre : le transfert du rôle d'Admin (humain connecté) et la croix (exclure, ou
+  retirer ce bot). Ces deux boutons de ligne demandent un second clic de confirmation.
+- **Configuration de la partie** : réglages de l'Admin, visibles en direct par tous (en
+  lecture seule pour les autres), puis le bouton « Lancer la partie » (Admin seul ; les
+  autres voient un message d'attente).
+
+**Chat et émotes** (salon uniquement, refusés pendant un tournoi) : message de 120 caractères
+au plus, ou l'une des 8 émotes `wave`, `ready`, `wait`, `gg`, `laugh`, `fire`, `skull`,
+`heart`. Limite : 5 envois en rafale puis 1 par seconde. Le serveur ne conserve aucun
+message ; le client garde les 50 dernières lignes et vide le fil quand il change de salon. Un
+message refusé est remis dans le champ de saisie.
+
+### Admin du salon
+
+- Le créateur du salon est son **Admin**. Une couronne et un badge `ADMIN` doré accompagnent
+  son pseudo (salon, écran des règles, tableaux des scores, podium).
+- Pouvoirs exclusifs, vérifiés par le serveur à partir de la connexion
+  (`RoomManager`, refus « Seul l’Admin du salon peut faire cela. ») :
+  - dans le salon : modifier les réglages, ajouter ou retirer des bots, lancer la partie ;
+  - dans le salon ou en partie : exclure un joueur ou un bot (jamais soi-même), transférer le
+    rôle à un autre humain connecté ;
+  - pendant un tournoi : forcer la fin de la manche, renvoyer tout le monde au salon.
+- **Menu Admin en jeu** (`ui/admin.js`) : bouton doré discret, visible par le seul Admin des
+  règles au podium. Il propose « Terminer la manche » (pendant le compte à rebours ou la
+  manche), « Retour au lobby » et « Exclure » pour chaque autre joueur, bots compris. Chaque
+  action demande un second clic ; `Échap` ou un clic à côté ferme le menu.
+- Un joueur exclu reçoit `room:kicked` et revient à l'accueil avec un message. L'exclusion
+  vaut un départ volontaire. Rien ne l'empêche de rejoindre à nouveau le salon.
+- Le rôle d'Admin est sans rapport avec le mode développeur.
+
 ### Bots
 
-- L'hôte ajoute ou retire des bots **dans le lobby** (boutons « + Ajouter un Bot » et
-  « - Retirer un Bot », qui retire le dernier ajouté). Un bot occupe une place (capacité de
-  3 à 8 joueurs) et prend la première couleur libre.
-- Pseudo : `[BOT] ` suivi du premier nom libre de la liste `NEXUS`, `VEX`, `ORION`, `KORA`,
+- L'Admin ajoute ou retire des bots **dans le salon** (« - Retirer » enlève le dernier
+  ajouté ; la croix d'un emplacement enlève un bot précis). Un bot occupe une place et prend
+  la première couleur libre.
+- Pseudo : `[BOT] ` suivi du premier nom libre de la liste `VEX`, `ORION`, `NEXUS`, `KORA`,
   `NOVA`, `ATLAS`, `LYRA`, `ZEPHYR`. Le préfixe `[BOT]` est interdit aux joueurs : le client le
   refuse et le serveur le retire.
 - Quand un salon est complet et contient des bots, un joueur qui arrive prend la place du
   dernier bot au lieu d'être refusé.
-- Un bot est toujours connecté, n'est jamais hôte, reçoit des points et figure dans les
-  scores et le podium. Il reste dans le salon après « Rejouer ».
+- Un bot est toujours connecté, n'est jamais Admin, reçoit des points et figure dans les
+  scores et le podium. Il reste dans le salon après le retour au lobby.
 - Dans un mini-jeu, un bot compte comme un joueur (formule et tours de Chasseur compris).
 - Un bot est prêt d'office sur l'écran des règles et figure dans le compteur « Prêt ».
 - Un bot n'envoie que des entrées de joueur (celles de `game:input`) : la manche lui applique
@@ -179,18 +233,19 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 - Le serveur calcule ces entrées à chaque pas, d'après l'état diffusé aux joueurs, avec un
   module « pilote » propre à chaque mini-jeu. Un mini-jeu sans pilote a des bots immobiles.
 
-### Mode admin
+### Mode développeur
 
-- Le client envoie la clé saisie à l'écran d'accueil (« Mode admin ») avec `admin:login` ;
-  le serveur la compare à `ADMIN_KEY` en temps constant (5 essais, puis 1 toutes les 5 s).
-  Le client la mémorise sur l'ordinateur et la renvoie après une reconnexion.
-- Le droit admin est tenu par le serveur, par connexion. Il donne accès au panneau de debug
-  de la manche (touche Échap), voir « Debug de la map ».
+- Le client envoie la clé saisie à l'écran d'accueil (« Mode développeur ») avec
+  `debug:login` ; le serveur la compare à `ADMIN_KEY` en temps constant (5 essais, puis 1
+  toutes les 5 s). Le client la mémorise sur l'ordinateur et la renvoie après une
+  reconnexion.
+- Le droit est tenu par le serveur, par connexion. Il donne accès au panneau de debug de la
+  manche (touche Échap), voir « Debug de la map ».
 
-### Hôte et déconnexions
+### Admin et déconnexions
 
-- Si l'hôte quitte ou perd la connexion, le rôle passe au joueur connecté présent depuis le
-  plus longtemps. L'ancien hôte ne le récupère pas à son retour.
+- Dès que l'Admin quitte, perd la connexion ou est exclu, le rôle passe au joueur humain
+  connecté présent depuis le plus longtemps. L'ancien Admin ne le récupère pas à son retour.
 - Dans le lobby, une déconnexion libère la place immédiatement.
 - Pendant un tournoi, la place et les points sont réservés **60 s**. Le joueur revenu à temps
   reprend à la manche suivante.
@@ -200,28 +255,29 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 
 ### Tournoi
 
-- Le panneau « Configuration de la partie » du lobby est modifié par l'hôte seul et visible
-  de tous en temps réel. Il propose deux modes :
-  - **Tournoi aléatoire** (par défaut) : **3, 5 ou 7 manches** (3 par défaut). Ici, une
-    manche est un mini-jeu complet. Les mini-jeux sont tirés au hasard : chacun sort une fois
-    avant qu'aucun ne revienne, et aucun n'est joué deux fois de suite. Avec deux mini-jeux,
-    ils alternent et seul le premier est tiré. Une partie de 7 manches peut durer 30 à 40
-    minutes.
-  - **Sélection personnalisée** : une case par mini-jeu, toutes cochées au départ. Chaque
-    mini-jeu coché est joué **une fois**, dans l'ordre du registre. Sans aucune case cochée,
-    « Lancer la partie » est grisé (« Sélectionnez au moins un mini-jeu ») et le serveur
-    refuse le lancement.
+- Réglages du salon, modifiés par l'Admin :
+  - **Mode Tournoi (Aléatoire)** (par défaut) : **2 à 6 mini-jeux** (3 par défaut), tirés au
+    hasard. Chacun sort une fois avant qu'aucun ne revienne, et aucun n'est joué deux fois de
+    suite. Avec deux mini-jeux, ils alternent et seul le premier est tiré.
+  - **Sélection sur-mesure** : une carte cliquable par mini-jeu, toutes actives au départ.
+    Chaque mini-jeu retenu est joué **une fois**, dans l'ordre du registre. Sans aucune carte
+    active, « Lancer la partie » est grisé et le serveur refuse le lancement (« Sélectionnez
+    au moins un mini-jeu »).
+  - **Manches par mini-jeu** (les deux modes) : **1, 2 ou 3** (1 par défaut). Pour un
+    mini-jeu à rotations, une manche est un cycle complet de rotations.
+  - **Capacité du salon** : 4 à 8 joueurs.
 - La liste des mini-jeux est fixée au lancement (`buildPlaylist`,
   `server/minigames/GameManager.js`) ; un nouveau lancement refait le tirage. Les réglages
-  sont conservés après « Rejouer ».
+  sont conservés après le retour au lobby.
+- Une partie longue (6 mini-jeux de 3 manches) peut dépasser une heure.
 - Ordre du registre (`MINI_GAMES`) : « Protocoles Holographiques » puis « Traversée sous
   Haute Surveillance ».
-- Un mini-jeu se joue en **2 manches**, sauf s'il fixe lui-même sa suite de manches (voir
-  « Mini-jeux à rotations »).
 - Déroulement de chaque manche : écran des règles (10 s au plus) → compte à rebours
-  `3, 2, 1, GO` → manche → tableau des scores (5 s). Après la dernière manche : podium final.
+  `3, 2, 1, GO` → manche → tableau des scores (5 s). L'écran des règles précède **chaque**
+  manche. Après la dernière manche du dernier mini-jeu : podium final. Les mini-jeux à
+  rotations ont leur propre déroulement.
 - **Bouton « Prêt »** (écran des règles) : chaque joueur se déclare prêt et tous voient le
-  compteur (`2 / 4 joueurs prêts`).
+  compteur (`2 / 4 joueurs prêts`) et la liste des joueurs prêts.
   - Les joueurs connectés comptent tous, bots compris, et les bots sont prêts d'office. Dès
     que tous les humains sont prêts (même seul), l'attente restante passe à **2 s**. Sans
     aucun humain connecté, elle n'est pas raccourcie.
@@ -233,9 +289,13 @@ séparées). Après `npm install`, le binaire d'Electron s'installe avec
 - Participent à une manche les joueurs connectés au début du compte à rebours.
 - La manche s'arrête à la fin du temps du mini-jeu, ou quand il reste au plus un survivant
   (seul : quand le joueur est éliminé), sauf si le mini-jeu fixe sa propre condition de fin.
+- **Fin forcée** (Admin) : possible pendant le compte à rebours ou la manche. Une manche
+  classique arrêtée avant le « GO » n'attribue ni place ni point, mais compte comme jouée.
+  Une rotation arrêtée garde les performances déjà acquises.
+- **Retour au lobby** (Admin) : possible à tout moment du tournoi, podium compris. Les points
+  sont remis à zéro et les joueurs déconnectés retirés. Sur le podium, c'est le bouton
+  « Retour au lobby ».
 - Les points s'additionnent d'une manche à l'autre.
-- Après le podium, l'hôte peut rejouer : retour au lobby, points remis à zéro, joueurs
-  déconnectés retirés.
 
 ### Mini-jeux à rotations
 
@@ -250,8 +310,17 @@ déroulement :
   règles.
 - Une fois la suite terminée, le tableau final (5 s) classe les joueurs à la performance et
   distribue les **points officiels une seule fois**.
+- Le réglage « manches par mini-jeu » donne le nombre de cycles de la suite ; les
+  performances se cumulent sur tous les cycles.
 - Les participants sont fixés à chaque rotation : les joueurs connectés au début de sa
   préparation.
+
+### Fil des éliminations
+
+Pendant une manche, en haut à droite (`ui/killfeed.js`) : 5 lignes au plus, 6 s chacune.
+Élimination par un joueur (« A a éliminé B », avec « (Headshot) » ou « (Chute) »), chute
+seule, mise hors jeu, départ, arrivée au sas. Il reste visible sur le tableau des scores et
+se vide au compte à rebours suivant.
 
 ### Déplacements et collisions
 
@@ -320,14 +389,15 @@ puis documenté ici.
 | Identifiant | Nom | Module serveur | Module client | Condition de victoire |
 |-------------|-----|----------------|---------------|-----------------------|
 | `holographic-protocols` | Protocoles Holographiques | `server/minigames/HolographicProtocols.js` | `client-app/minigames/HolographicProtocols.js` | Rester le dernier en vie |
-| `hangar-escape` | Traversée sous Haute Surveillance | `server/minigames/HangarEscape.js` (+ `HangarMap.js`) | `client-app/minigames/HangarEscape.js` (+ `HangarView.js`) | Meilleure performance cumulée sur toutes les rotations |
+| `hangar-escape` | Traversée sous Haute Surveillance | `server/minigames/HangarEscape.js` (+ `HangarMap.js`) | `client-app/minigames/HangarEscape.js` (+ `HangarTextures.js`, `HangarLights.js`, `HangarView.js`) | Meilleure performance cumulée sur toutes les rotations |
 
 ### Contrat d'un mini-jeu
 
-**Serveur** : `{ id, name, rules, durationMs, allowSimulateEnd, create(playerIds) }`.
+**Serveur** : `{ id, name, rules, durationMs, create(playerIds) }`.
 `create` renvoie une manche exposant `getSetup()`, `setInput(playerId, input, live)`,
 `removePlayer(playerId)`, `step(dt, { live, timeMs })` →
-`{ events, eliminations: [{ playerId, by }] }` et `getState()`.
+`{ events, eliminations: [{ playerId, by, cause }] }` et `getState()`.
+`cause` vaut `fall`, `shot` ou `headshot` (le gestionnaire central ajoute `disconnect`).
 Enregistrement : liste `MINI_GAMES` de `server/minigames/GameManager.js`.
 
 Compléments facultatifs du module :
@@ -335,16 +405,18 @@ Compléments facultatifs du module :
 - `prepMs` : préparation à la place du compte à rebours (simulation avec `live: false`,
   `timeMs` négatif).
 - `roundUnit` : nom d'une manche à l'écran (« Manche » par défaut).
-- `createSeries(playerIds)`, à la place de `create` : suite de manches propre au mini-jeu.
-  La série expose `roundCount`, `nextRound(connectedIds)` → `{ playerIds, round }` ou
-  `null` quand elle est terminée, `recordRound(report)` et `getStats()` →
+- `createSeries(playerIds, { cycles })`, à la place de `create` : suite de manches propre au
+  mini-jeu, répétée `cycles` fois (réglage « manches par mini-jeu »). La série expose
+  `roundCount`, `nextRound(connectedIds)` → `{ playerIds, round }` ou `null` quand elle est
+  terminée, `recordRound(report)` et `getStats()` →
   `[{ id, performance, kills, saved, bonus, gain }]`.
 
 Compléments facultatifs de la manche : `removePlayer` renvoie `false` quand le départ ne
 vaut pas élimination ; `isOver()` remplace la condition de fin par défaut ; `getReport()`
 fournit le bilan transmis à `recordRound` ; `getGameState()` donne l'état propre au
-mini-jeu, envoyé dans `game:state.game` ; `debug(action)` exécute une action admin
-(`false` si refusée). Les joueurs de `getState()` peuvent porter des champs en plus.
+mini-jeu, envoyé dans `game:state.game` ; `debug(action)` exécute une action du mode
+développeur (`false` si refusée). Les joueurs de `getState()` peuvent porter des champs en
+plus.
 
 **Pilote des bots** (facultatif) : un module `<MiniJeu>Bot.js` par mini-jeu, exportant
 `createPilot({ playerId, setup, shared, random? })` → `{ think(state, dt) }`, qui renvoie une
@@ -357,8 +429,9 @@ l'état diffusé aux joueurs. Un pilote ne lit que cet état et `setup`. Enregis
 `{ group, update(delta, time, game), isOverGround(x, z) }`, où `game` est l'état propre au
 mini-jeu de l'image affichée (même retard que les avatars), ou `null`. Au besoin :
 `viewpoints` (cadrages de la caméra), `setPrep(prep)`, `hud(game)` →
-`{ shape, color, label, text, seconds }` ou `null` (objectif du HUD) et `setDebug(enabled)`.
-Facultatifs sur le module : `pushStyle: 'electric'` (éclairs à la poussée) et
+`{ shape, color, label, text, seconds }` ou `null` (objectif du HUD), `setDebug(enabled)` et
+`dispose()` (libère les ressources non attachées à la scène). Facultatifs sur le module :
+`pushStyle: 'electric'` (éclairs et onde au sol à la poussée) et
 `hitbox: { radius, height, crouchedHeight? }` (cylindre affiché en mode debug).
 Enregistrement : table `MINI_GAMES` de `client-app/minigames/GameManager.js`.
 
@@ -367,7 +440,11 @@ subjective. Il renvoie `{ group, role, controls, blindDuringPrep, controlsHint,
 pushState(state), update(delta, shown, fighters), driveCamera(camera, delta),
 handleEvent(event, fighter), isFollowable(player), describeHud(state, prep) }`. `controls`
 vaut `{ mouseAction, keyAction, canZoom, zoomSensitivity }` : ce qui déclenche `action`
-(clic gauche, touche `E`), le droit de zoomer et la sensibilité en zoom.
+(clic gauche, touche `E`), le droit de zoomer et la sensibilité en zoom. `describeHud`
+renvoie `{ counter, statusOf(player), action, role, spectatorTitle, immersed, crosshair,
+zoomed, briefing, vitals? }`, avec `action` = `{ label, cooldown }` ou `null`, `role` =
+`{ id, title }` ou `null`, `briefing` = `{ role, title, mission, blind }` ou `null`, et
+`vitals` = `{ hp, maxHp, stamina, sprinting, boosted }` ou `null`.
 
 ### Protocoles Holographiques
 
@@ -377,8 +454,9 @@ vaut `{ mouseAction, keyAction, canZoom, zoomSensitivity }` : ce qui déclenche 
   couleurs existent pour les joueurs, la forme lève l'ambiguïté).
 - Cycle d'une vague : première vague **3 s** après « GO », puis en boucle :
   1. `announce` (3 s) : chaque dalle active reçoit une forme au hasard ; la forme cible est
-     tirée. Elle porte au moins 25 % des dalles (au moins une) et au plus assez pour qu'il
-     reste des dalles tombées à faire disparaître. Hologramme géant au centre, décompte 3-2-1.
+     tirée et affichée dans le HUD avec un décompte 3-2-1. Elle porte au moins 25 % des
+     dalles (au moins une) et au plus assez pour qu'il reste des dalles tombées à faire
+     disparaître.
   2. `fall` (2 s) : à t = 0, les dalles sans la forme cible tombent. Tout joueur au-dessus
      d'une dalle tombée est condamné, même en plein saut ; les condamnés d'une même vague
      sont éliminés **au même tick, 0,8 s après la chute** (ex æquo possible).
@@ -397,50 +475,78 @@ vaut `{ mouseAction, keyAction, canZoom, zoomSensitivity }` : ce qui déclenche 
   ex æquo, départagés par les éliminations), ou fin des 120 s : les survivants sont
   départagés par le **nombre d'éliminations causées**, puis ex æquo. Seul, la manche s'arrête
   à l'élimination du joueur.
-- Pas de bouton « Simuler fin de manche ».
-- Bots (`HolographicProtocolsBot.js`) :
-  - après 0,4 à 0,8 s de réaction à l'annonce, ils rejoignent une dalle cible proche et peu
-    occupée, en ne marchant que sur des dalles en place, puis s'y maintiennent jusqu'à la
-    vague suivante ;
-  - une fois sur dix, ils choisissent une dalle moins bonne ; ils ne visent pas toujours le
-    centre ;
-  - ils ne sautent pas : sans chemin à pied vers une dalle cible, ils restent sur place ;
-  - ils ne poussent qu'un joueur juste devant eux et à portée, après 0,2 à 0,6 s, avec au
-    moins 0,8 à 2 s entre deux poussées, sans se retourner pour chasser.
 
-### Debug de la map (admin)
+**Affichage**
 
-Touche Échap pendant une manche, pour un admin uniquement :
+- Aucun hologramme ne flotte au-dessus des dalles : chaque dalle est une plaque métallique
+  gravée (texture dessinée sur un canvas de 512 px) portant son symbole lumineux et un
+  contour néon à la couleur de la forme.
+- Pendant l'annonce, la forme cible pulse. Pendant les **0,6 dernières secondes**, les
+  mauvaises dalles tremblent et virent au rouge d'alerte, puis tombent.
+- Désintégration : éclats, étincelles, poussière spatiale et onde au sol. Poussée : éclairs,
+  onde de choc circulaire au sol et étincelles sur les joueurs étourdis.
+
+**Bots** (`HolographicProtocolsBot.js`)
+
+- Après 0,4 à 0,8 s de réaction à l'annonce, ils rejoignent une dalle cible proche et peu
+  occupée, en contournant les trous (à pied, sur les dalles en place), puis s'y maintiennent
+  jusqu'à la vague suivante.
+- Une fois sur dix, ils choisissent une dalle moins bonne ; ils ne visent pas toujours le
+  centre.
+- Ils ne sautent pas : sans chemin à pied vers une dalle cible, ils restent sur place.
+- Immobiles et poussée prête, sans personne devant eux, ils se tournent vers un joueur à
+  portée.
+- Ils ne poussent qu'un joueur devant eux (±35°) et à moins de 90 % de la portée, après 0,2 à
+  0,6 s, avec au moins 0,8 à 2 s entre deux poussées ; ils ignorent les joueurs étourdis.
+
+### Debug de la map (mode développeur)
+
+Touche Échap pendant une manche, en mode développeur uniquement :
 - affichage local (le client ne décide de rien) : indices des dalles (0 à 80) et leur forme,
   zones d'appui, cylindres de collision des avatars ;
-- actions serveur (`game:debug`, refusées hors admin et hors manche en cours) : `pause` /
-  `resume` (fige ou relance le cycle des vagues), `nextWave`, `dropNow` (pendant
-  l'annonce), `resetArena` (remet les 81 dalles). Les autres mini-jeux n'en gèrent aucune.
+- actions serveur (`game:debug`, refusées hors mode développeur et hors manche en cours) :
+  `pause` / `resume` (fige ou relance le cycle des vagues, pas le temps de la manche),
+  `nextWave`, `dropNow` (pendant l'annonce), `resetArena` (remet les 81 dalles). Les autres
+  mini-jeux n'en gèrent aucune.
 
 ### Traversée sous Haute Surveillance
 
 Mini-jeu à rotations en vue subjective. Les **Fuyards** traversent le hangar pour atteindre
-le sas ; les **Chasseurs** tirent depuis la baie vitrée.
+le sas ; les **Chasseurs** (snipers) tirent depuis la baie vitrée.
 
 **Rotations des Chasseurs**
 
 - Le nombre N de joueurs connectés à la fin des règles fixe la formule : 1 Chasseur par
   rotation si N ≤ 5, 2 si N ≥ 6. L'ordre de passage est tiré au sort et chacun passe
-  Chasseur au moins une fois. Si N = 7, le dernier duo est complété par tirage au sort, et
-  tout ce que fait le joueur désigné deux fois compte.
-- Seul (sans bot) : 2 rotations, sans adversaire simulé. D'abord en Fuyard sans Chasseur, puis en
-  Chasseur, tir libre jusqu'à la fin du temps.
+  Chasseur au moins une fois par cycle. Avec 2 Chasseurs et N impair (N = 7), le dernier duo
+  du cycle est complété par tirage au sort, et tout ce que fait le joueur désigné deux fois
+  compte.
+- Chaque cycle (réglage « manches par mini-jeu ») retire un nouvel ordre de passage.
+- Seul (sans bot) : 2 rotations par cycle, sans adversaire simulé. D'abord en Fuyard sans
+  Chasseur, puis en Chasseur, tir libre jusqu'à la fin du temps.
 
 **Hangar** (`HangarMap.js`, envoyé au client : les obstacles affichés sont ceux des
-collisions et des tirs)
+collisions et des tirs ; la décoration ne cache aucune cible)
 
-- 28 de large, 60 de long, 14 de haut. Caisses, murets, piliers de réacteurs, contreforts
-  et deux conduits où l'on n'entre qu'accroupi.
-- Poste de tir derrière la baie vitrée, plancher à la hauteur 6,3 : les Chasseurs ne peuvent
+- 28 de large, **120 de long**, 14 de haut. Trois zones, du départ vers le sas :
+
+| Zone | Étendue (z) | Contenu |
+|------|-------------|---------|
+| 1 « Entrée » | 20 à 60 | Conteneurs (dont un empilé), caisses, murets |
+| 2 « Réacteurs » | -23,6 à 19,2 | Piliers de réacteurs, deux passerelles, deux conduits |
+| 3 « Approche finale » | -60 à -24,4 | Presque à découvert : quelques murets et caisses |
+
+- Deux **goulots d'étranglement** : des cloisons hautes de 2,6 (plus qu'un saut), à z = 19,6
+  et z = -24, percées de trois passages chacune ; à la seconde, le passage central est un
+  conduit.
+- Les conduits laissent 1,35 de hauteur : on n'y passe qu'accroupi. Les murets font 1,45.
+- Poste de tir derrière la baie vitrée, plancher à la hauteur 7,2 : les Chasseurs ne peuvent
   pas le quitter.
-- Sas de sortie au pied du mur, sous la baie (6 de large). Un Fuyard est sauvé dès que son
-  centre y entre, sous la hauteur 2,2.
+- Sas de sortie au pied du mur, sous la baie (6 de large), encadré de contreforts. Un Fuyard
+  est sauvé dès que son centre y entre, sous la hauteur 2,2.
 - Départ des Fuyards à l'opposé, derrière une barrière pendant la préparation.
+- Éclairage (`HangarLights.js`) : une teinte par zone, projecteurs à faisceaux translucides,
+  balises vertes au-dessus du sas, poussière en suspension.
 
 **Déroulement d'une rotation**
 
@@ -448,46 +554,65 @@ collisions et des tirs)
   s'accroupissent dans la zone de départ. Les Chasseurs sont **aveuglés** (écran opaque :
   rôle, `Rotation k/N`, décompte) et le serveur ignore leurs déplacements, visée, zoom et
   tirs. La vue leur est rendue au `GO`.
-- Action de 60 s au plus. La rotation s'arrête dès que tous les Fuyards sont sauvés ou
+- Action de **90 s** au plus. La rotation s'arrête dès que tous les Fuyards sont sauvés ou
   éliminés. Un Fuyard encore en jeu à la fin du temps ne marque rien.
-- Bouton « Simuler fin de manche » disponible pour l'hôte.
 
 **Commandes**
 
 - Cliquer capture la souris (ce clic ne déclenche aucune action), `Échap` la libère.
   `ZQSD` ou flèches pour bouger, `Espace` pour sauter.
-- Fuyards : 6 unités par seconde, 3 accroupi. `E` **maintenu** pour s'accroupir (le clic
-  gauche n'accroupit pas).
-- Chasseurs : 4 unités par seconde. Clic gauche : tir. Clic droit : active ou coupe le zoom
-  (champ de 70° à 20°, sensibilité réduite). Perdre la capture de la souris coupe le zoom.
+- Fuyards : 6 unités par seconde, 9 en sprint, 3 accroupi. `Maj` **maintenue** pour
+  sprinter, `E` **maintenu** pour s'accroupir (le clic gauche n'accroupit pas).
+- Chasseurs : 4 unités par seconde. Clic gauche : tir. Clic droit **maintenu** : lunette
+  (champ de 70° à 20°, sensibilité réduite à 30 %). Perdre la capture de la souris coupe la
+  lunette.
 - La souris reste capturée d'une rotation à l'autre pour les joueurs encore en jeu à la fin ;
   elle est libérée pour les joueurs éliminés ou sauvés, et au classement final.
 
-**Tir et laser**
+**Sprint**
 
-- Tir instantané, recharge de 1,5 s ; un clic pendant la recharge est ignoré. Il touche le
-  Fuyard le plus proche situé devant le premier obstacle, et un seul. Hitbox : cylindre de
-  rayon 0,5, haut de 1,9 debout et de 1,1 accroupi.
+- Jauge d'endurance : **2,5 s** de sprint à pleine charge, recharge complète en 5 s, qui
+  commence 0,6 s après l'arrêt.
+- Il faut avancer et ne pas être accroupi. Une jauge vidée doit remonter à 25 % avant de
+  resservir.
+- Le champ de vision s'élargit (77°) pendant le sprint et la panique.
+
+**Vies et tirs**
+
+- Chaque Fuyard a **2 points de vie** (HUD : « Armure intacte » puis « Armure brisée »).
+- **Tir au corps** : -1 point de vie. Le premier brise l'armure (flash rouge, impact
+  métallique) et déclenche la **panique** : vitesse ×1,35 pendant 1 s. Le second élimine.
+- **Tir à la tête** : élimination immédiate, son distinct et mention « Headshot » dans le fil
+  des éliminations.
+- Hitbox : tête, cylindre de rayon 0,37 au-dessus de 72 % de la taille ; corps, cylindre de
+  rayon 0,5 en dessous. Taille de 1,9 debout, 1,1 accroupi.
+- Tir instantané, recharge de 1,5 s ; un clic pendant la recharge est ignoré. La visée est
+  figée au clic. Le tir touche le Fuyard le plus proche situé devant le premier obstacle, et
+  un seul (tête ou corps : la surface la plus proche).
 - Compensation du retard : le serveur juge le tir sur les positions à la date `viewTime`
   affichée chez le tireur, en remontant de 400 ms au plus.
-- Laser rouge **uniquement en zoom** (tirer sans zoom reste permis). Il s'arrête sur le
-  décor. Les autres joueurs et les spectateurs le voient ; son auteur ne voit pas le sien.
+- Tirer sans lunette reste permis, mais **sans aucun viseur** : ni réticule ni laser. En
+  lunette apparaissent le réticule et le **laser rouge**, arrêté par le décor. Les autres
+  joueurs et les spectateurs le voient ; son auteur n'en voit qu'un trait fin.
+- Le Chasseur qui touche reçoit un repère d'impact visuel et sonore : blanc pour le corps,
+  rouge pour la tête.
 
 **Affichage**
 
 - Son propre avatar est masqué. Les Chasseurs en jeu ne voient ni pseudo ni repère au sol.
   Entre Fuyards en jeu, le décor cache les pseudos.
-- Un Fuyard éliminé ou sauvé passe en spectateur : vue d'ensemble, puis suivi des Fuyards
-  encore en jeu (clic ou `E`). La caméra plongeante revient pour les autres mini-jeux.
+- Un Fuyard éliminé ou sauvé passe en spectateur (bandeau en bas de l'écran) : vue
+  d'ensemble, puis suivi des Fuyards encore en jeu (clic ou `E`). La caméra plongeante
+  revient pour les autres mini-jeux.
 
-**Déconnexions**
+**Déconnexions** (une exclusion compte comme un départ)
 
-- Un Fuyard déconnecté en cours de rotation est éliminé ; aucun Chasseur n'en est crédité.
+- Un Fuyard encore en jeu qui se déconnecte est éliminé ; aucun Chasseur n'en est crédité.
 - Un Chasseur qui se déconnecte a passé son tour et garde ses points. S'il n'en reste aucun,
   la rotation s'arrête et les Fuyards encore en jeu sont sauvés (+3), sans bonus.
 - Un tour dont tous les Chasseurs prévus sont absents est sauté. Un joueur connecté qui n'a
-  pas été Chasseur et n'a plus de tour prévu (absent au début du mini-jeu ou à son tour) en
-  reçoit un à la fin ; le total `Rotation k/N` augmente alors.
+  jamais été Chasseur et n'a plus de tour prévu (absent au début du mini-jeu ou à son tour)
+  en reçoit un à la fin ; le total `Rotation k/N` augmente alors.
 - Un joueur revenu reprend à la rotation suivante et conserve sa performance.
 
 **Points**
@@ -509,20 +634,24 @@ Tout joueur encore dans le salon ayant disputé au moins une rotation est class�
     0,6 s au plus ;
   - il suit un chemin calculé sur la carte, qui préfère les zones peu visibles depuis la
     baie et l'abri des murets, avec des préférences propres à chaque bot ;
-  - il s'accroupit 0,6 à 1,5 s derrière les murets qu'il longe, et tant qu'il est dans un
-    conduit ; il ne saute pas ;
+  - il s'accroupit 0,6 à 1,5 s derrière les murets qu'il longe (un tir reçu écourte la
+    pause) et tant qu'il est dans un conduit ; il ne saute pas ;
+  - il sprinte quand il est touché, ou à découvert dès que sa jauge atteint un seuil qui lui
+    est propre (30 à 80 %), jusqu'à l'épuiser ou se remettre à l'abri ;
   - ralenti sous 1 unité par seconde pendant 1 s, il s'écarte et recalcule sa route.
 - Chasseur :
-  - immobile pendant la préparation ; sans cible, il balaie le hangar du regard et change de
-    poste de temps en temps ;
+  - immobile pendant la préparation ; sans cible, il balaie le hangar du regard, sans
+    lunette, et change de poste de temps en temps ;
   - il ne vise que des Fuyards réellement visibles, après 0,35 à 0,7 s de réaction, et garde
     0,5 s en mémoire une cible qui disparaît ;
   - sa visée tourne à 2,5 radians par seconde au plus, avec une erreur qui se resserre
-    pendant le suivi ;
-  - il zoome pour viser (son laser prévient la cible) et tire dès que la recharge est prête
-    et la cible alignée, en transmettant `viewTime` comme un joueur ;
+    pendant le suivi (plus large quand seule la tête dépasse d'un abri) ; une fois sur dix,
+    il vise la tête ;
+  - il prend la lunette sur sa cible (son laser la prévient) et tire quand la recharge est
+    prête, la cible alignée, visible et suivie depuis 0,25 s au moins, en transmettant
+    `viewTime` comme un joueur ;
   - deux bots Chasseurs évitent de viser la même cible.
-- Réglage mesuré entre bots : 43 à 46 % de tirs réussis.
+- Réglage mesuré entre bots : 35 à 41 % de tirs réussis.
 
 ## 6. Registre des événements Socket.io
 
@@ -535,20 +664,23 @@ Pour `room:create`, `room:join` et `room:rejoin`, la réussite renvoie
 
 | Événement | Sens | Données | Rôle |
 |-----------|------|---------|------|
-| `room:create` | C → S | `{ name, color }` | Créer un salon |
+| `room:create` | C → S | `{ name, color }` | Créer un salon (et en devenir l'Admin) |
 | `room:join` | C → S | `{ code, name, color }` | Rejoindre un salon |
 | `room:rejoin` | C → S | `{ code, playerId, token }` | Reprendre sa place |
 | `room:leave` | C → S | aucune | Quitter le salon |
-| `room:settings` | C → S | `{ maxPlayers?, mode?, gameCount?, selectedGames? }` : `mode` vaut `tournament` ou `custom`, `gameCount` 3, 5 ou 7, `selectedGames` une liste d'identifiants connus sans doublon (vide permis) | Réglages (hôte, lobby) |
-| `room:addBot` | C → S | aucune | Ajouter un bot (hôte, lobby, salon non complet) |
-| `room:removeBot` | C → S | aucune | Retirer le dernier bot ajouté (hôte, lobby) |
-| `admin:login` | C → S | `{ key }` | Activer le mode admin pour cette connexion. Réponse `{ ok: true, admin: true }` |
-| `game:debug` | C → S | `{ action }` | Action de debug de la manche (admin) : `pause`, `resume`, `nextWave`, `dropNow`, `resetArena` |
-| `tournament:start` | C → S | aucune | Lancer le tournoi (hôte) |
+| `room:chat` | C → S | `{ text }` ou `{ emote }`, l'un ou l'autre | Message ou émote (lobby) |
+| `room:settings` | C → S | `{ maxPlayers?, mode?, gameCount?, roundsPerGame?, selectedGames? }` : `maxPlayers` de 4 à 8, `mode` vaut `tournament` ou `custom`, `gameCount` de 2 à 6, `roundsPerGame` de 1 à 3, `selectedGames` une liste d'identifiants connus sans doublon (vide permis) | Réglages (Admin, lobby) |
+| `room:addBot` | C → S | aucune | Ajouter un bot (Admin, lobby, salon non complet) |
+| `room:removeBot` | C → S | aucune | Retirer le dernier bot ajouté (Admin, lobby) |
+| `room:kick` | C → S | `{ playerId }` | Exclure un joueur ou un bot (Admin, lobby ou partie) |
+| `room:transferAdmin` | C → S | `{ playerId }` : humain connecté | Transférer le rôle d'Admin |
+| `tournament:start` | C → S | aucune | Lancer le tournoi (Admin) |
 | `tournament:ready` | C → S | aucune | Se déclarer prêt (écran des règles uniquement) |
-| `tournament:replay` | C → S | aucune | Revenir au lobby depuis le podium (hôte) |
-| `game:simulateEnd` | C → S | aucune | Terminer la manche en cours (hôte) |
-| `game:input` | C → S | `{ x, z, jump, action, zoom?, yaw?, pitch?, viewTime? }` | Entrées du joueur, sans accusé, envoyées à chaque changement |
+| `tournament:returnToLobby` | C → S | aucune | Renvoyer tout le monde au lobby (Admin, tournoi en cours ou podium) |
+| `game:forceEnd` | C → S | aucune | Terminer la manche en cours (Admin) |
+| `debug:login` | C → S | `{ key }` | Activer le mode développeur pour cette connexion. Réponse `{ ok: true, developer: true }` |
+| `game:debug` | C → S | `{ action }` | Action de debug de la manche (mode développeur) : `pause`, `resume`, `nextWave`, `dropNow`, `resetArena` |
+| `game:input` | C → S | `{ x, z, jump, action, sprint?, zoom?, yaw?, pitch?, viewTime? }` | Entrées du joueur, sans accusé, envoyées à chaque changement |
 
 Champs de `game:input` :
 
@@ -556,19 +688,23 @@ Champs de `game:input` :
   subjective, ils sont relatifs au regard (`x` vers la droite, `z` vers l'arrière).
 - `jump`, `action` : booléens. `action` vaut poussée, accroupissement ou tir selon le
   mini-jeu et le rôle.
-- Vue subjective seulement : `zoom` (booléen), `yaw` et `pitch` (radians ; lacet 0 vers la
-  baie, ramené dans [-π, π[ ; tangage positif vers le haut, borné à ±1,5), `viewTime` (date
-  de la manche affichée, en millisecondes, absente tant qu'aucun état n'est affiché). Le
-  seul mouvement du regard est envoyé au plus 30 fois par seconde.
+- `sprint` : booléen (`Maj` maintenue), faux par défaut.
+- Vue subjective seulement : `zoom` (booléen, lunette maintenue), `yaw` et `pitch`
+  (radians ; lacet 0 vers la baie, ramené dans [-π, π[ ; tangage positif vers le haut, borné
+  à ±1,5), `viewTime` (date de la manche affichée, en millisecondes, absente tant qu'aucun
+  état n'est affiché). Le seul mouvement du regard est envoyé au plus 30 fois par seconde.
 
-Limite de débit par connexion : 20 requêtes en rafale puis 10 par seconde ; 90 `game:input`
-par seconde ; `admin:login` : 5 essais en rafale puis 1 toutes les 5 s.
+Limites de débit par connexion : 20 requêtes en rafale puis 10 par seconde ; 90 `game:input`
+par seconde ; `room:chat` : 5 en rafale puis 1 par seconde ; `debug:login` : 5 essais en
+rafale puis 1 toutes les 5 s. Un message de plus de 4 096 octets est refusé.
 
 ### Serveur → client
 
 | Événement | Sens | Données | Rôle |
 |-----------|------|---------|------|
-| `room:state` | S → C | `{ code, hostId, inTournament, maxPlayers, mode, gameCount, selectedGames, games: [{ id, name }], players: [{ id, name, color, connected, bot, score, eliminations }] }` | État du salon, à chaque changement (un bot est toujours `connected`) |
+| `room:state` | S → C | `{ code, adminId, inTournament, maxPlayers, mode, gameCount, roundsPerGame, selectedGames, games: [{ id, name }], players: [{ id, name, color, connected, bot, score, eliminations }] }` | État du salon, à chaque changement (un bot est toujours `connected`) |
+| `room:chat` | S → C | `{ playerId, name, color, text }` ou `{ playerId, name, color, emote }` | Message ou émote diffusé au salon |
+| `room:kicked` | S → C | `{}` | Ce joueur vient d'être exclu du salon |
 | `session:replaced` | S → C | `{}` | La place a été reprise par une autre connexion |
 | `tournament:phase` | S → C | voir ci-dessous | Changement de phase |
 | `tournament:readyState` | S → C | `{ readyIds, playerCount, remainingMs }` : joueurs connectés prêts, nombre de joueurs connectés, attente restante | Pendant les règles, à chaque confirmation, départ, déconnexion ou reconnexion |
@@ -580,7 +716,8 @@ par seconde ; `admin:login` : 5 essais en rafale puis 1 toutes les 5 s.
 positifs). `cooldown` vaut de 0 (poussée ou tir prêt) à 1. `timeMs` est négatif pendant une
 préparation.
 
-Champs de joueur ajoutés par `hangar-escape` : `pitch`, `crouched`, `escaped`, `zoom`,
+Champs de joueur ajoutés par `hangar-escape` : `pitch`, `crouched`, `escaped`, `hp` (0 à 2,
+toujours 0 pour un Chasseur), `stamina` (0 à 1), `sprinting`, `boosted` (panique), `zoom`,
 `beam` (longueur du laser, 0 sans laser). `alive` vaut `false` dès que le joueur n'est plus
 en jeu (éliminé, sauvé ou parti). Champ ajouté par `holographic-protocols` : `stun` (0 à 1,
 fraction d'étourdissement restante).
@@ -588,9 +725,9 @@ fraction d'étourdissement restante).
 | `type` | Données en plus | Mini-jeu |
 |--------|-----------------|----------|
 | `jump` | `playerId` | tous |
-| `eliminated` | `playerId`, `by` (peut valoir `null`) | tous |
+| `eliminated` | `playerId`, `by` (peut valoir `null`), `cause` : `fall`, `shot`, `headshot` ou `disconnect` | tous |
 | `push` | `playerId`, `hits` : identifiants touchés | `holographic-protocols` |
-| `shot` | `playerId`, `from: { x, y, z }`, `to: { x, y, z }`, `hit` (identifiant ou `null`) | `hangar-escape` |
+| `shot` | `playerId`, `from: { x, y, z }`, `to: { x, y, z }`, `hit` (identifiant ou `null`), `zone` (`body`, `head` ou `null`), `lethal` (booléen) | `hangar-escape` |
 | `escaped` | `playerId` | `hangar-escape` |
 | `stun` | `playerId` (joueur étourdi), `by` (auteur) | `holographic-protocols` |
 | `waveTick` | `value` : 3, 2, 1 | `holographic-protocols` |
@@ -614,22 +751,22 @@ Données de `tournament:phase` :
 | `lobby` | aucun autre |
 | `rules`, `countdown`, `playing`, `scores`, `podium` | `durationMs`, `remainingMs`, `round: { gameNumber, gameCount, roundNumber, roundsPerGame, unit, isLast }`, `game: { id, name, rules }` |
 | `rules` en plus | `ready: { readyIds, playerCount }` (`durationMs` reste à 10 000 même si l'attente est raccourcie) |
-| `countdown`, `playing` en plus | `setup` (propre au mini-jeu), `state` (comme `game:state`), `canSimulateEnd` |
+| `countdown`, `playing` en plus | `setup` (propre au mini-jeu), `state` (comme `game:state`) |
 | `scores` en plus | `results: [{ id, name, color, rank, points, eliminations, survived }]` (`rank` vaut `null` pour un absent), `standings` |
 | `scores` d'un mini-jeu à rotations | `interim` (booléen), `results: [{ id, name, color, rank, points, eliminations, saved, bonus, performance, gain }]` (cumuls sur le mini-jeu, `gain` : performance de la dernière rotation ; `points` vaut 0 si `interim`), `standings` |
 | `podium` en plus | `standings` |
 
 `standings` : `[{ id, name, color, score, eliminations, rank }]`.
 
-`round.unit` vaut « Manche » ou « Rotation ». `roundsPerGame` vaut 2, ou le nombre de
-rotations (`null` sur l'écran des règles d'un mini-jeu à rotations, où il n'est pas encore
-connu). `isLast` signale que la manche clôt le tournoi (mini-jeu à rotations : vrai
-seulement sur son tableau final). Avec une préparation, la phase `countdown` dure `prepMs`
-(5 000 pour `hangar-escape`).
+`round.unit` vaut « Manche » ou « Rotation ». `roundsPerGame` vaut le réglage du salon, ou le
+nombre de rotations d'un mini-jeu à rotations (`null` sur son écran des règles, où ce nombre
+n'est pas encore connu). `isLast` signale que la manche clôt le tournoi (mini-jeu à
+rotations : vrai seulement sur son tableau final). Avec une préparation, la phase
+`countdown` dure `prepMs` (5 000 pour `hangar-escape`).
 
-`setup` de `hangar-escape` : `{ map, sniperIds, eye: { standing, crouched } }`, où `map`
-vaut `{ halfWidth, halfLength, height, booth, window, volume, sniperArea, exit, startZone,
-boxes: [{ kind, x0, x1, y0, y1, z0, z1 }] }`.
+`setup` de `hangar-escape` : `{ map, sniperIds, eye: { standing, crouched }, hitPoints }`, où
+`map` vaut `{ halfWidth, halfLength, height, booth, window, volume, sniperArea, exit,
+startZone, zones: [{ name, z0, z1 }], boxes: [{ kind, x0, x1, y0, y1, z0, z1 }] }`.
 
 ## 7. Commandes Claude Code
 

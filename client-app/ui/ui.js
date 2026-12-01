@@ -1,12 +1,14 @@
-// Interface HTML. Les textes venant du réseau sont toujours insérés avec textContent.
+// Interface HTML : écrans, HUD, tableaux et podium. Le lobby, le menu de l'Admin et le fil
+// des éliminations ont leur propre module. Les textes venant du réseau sont toujours insérés
+// avec textContent.
 
 import { SHAPES, svgPoints } from '../engine/shapes.js';
+import { createAdminMenu } from './admin.js';
 import { PLAYER_COLORS } from './colors.js';
+import { $, confirmable, element, playerTag, setAdminId } from './dom.js';
+import { createKillfeed } from './killfeed.js';
+import { createLobby } from './lobby.js';
 
-const MIN_CAPACITY = 3;
-const MAX_CAPACITY = 8;
-// Même liste que TOURNAMENT_LENGTHS dans server/config.js.
-const TOURNAMENT_LENGTHS = [3, 5, 7];
 // Préfixe des pseudos de bots (BOT_PREFIX côté serveur), interdit aux joueurs.
 const BOT_PREFIX_PATTERN = /^\[\s*bot\s*\]/i;
 const CODE_PATTERN = /^[A-Z]{4}$/;
@@ -17,6 +19,8 @@ const UNREACHABLE_MS = 90_000;
 
 const SCREENS = ['home', 'menu', 'lobby', 'rules', 'game', 'scores', 'podium'];
 const TOURNAMENT_SCREENS = new Set(['rules', 'game', 'scores']);
+// Écrans d'une partie autres que la manche, pendant lesquels l'Admin garde son menu.
+const PARTY_SCREENS = new Set(['rules', 'scores', 'podium']);
 // Libellés des états d'un joueur pendant une manche.
 const STATUS_LABELS = Object.freeze({
   alive: 'en vie',
@@ -26,23 +30,6 @@ const STATUS_LABELS = Object.freeze({
   out: 'éliminé',
   absent: 'en attente',
 });
-
-const $ = (id) => document.getElementById(id);
-
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function playerTag(player, selfId) {
-  const tag = element('span', 'player-tag');
-  tag.style.setProperty('--player', player.color);
-  tag.append(element('i', 'swatch'), element('span', 'player-name', player.name));
-  if (player.id === selfId) tag.append(element('small', 'badge', 'vous'));
-  return tag;
-}
 
 function tableRow(cells, isSelf) {
   const row = element('tr', isSelf ? 'self' : '');
@@ -163,18 +150,29 @@ function nextStepLabel({ interim, round }) {
   return interim === false ? 'Mini-jeu suivant dans' : 'Manche suivante dans';
 }
 
+// Relance une animation CSS déjà jouée.
+function replay(node, className) {
+  node.classList.remove(className);
+  void node.offsetWidth;
+  node.classList.add(className);
+}
+
 export function createUI(handlers) {
+  const lobby = createLobby(handlers);
+  const adminMenu = createAdminMenu(handlers);
+  const killfeed = createKillfeed();
+
   let selectedColor = PLAYER_COLORS[0].value;
   let phaseTimer = null;
   let countdownTimeout = null;
-  let leaveTimeout = null;
   let hudSignature = '';
   // Avancement de la manche affichée, rappelé par le briefing.
   let hudRound = null;
-  let isHost = false;
+  // Joueurs du salon, pour la liste des pilotes prêts.
+  let roomPlayers = [];
+  let readyStatus = null;
   let debugPaused = false;
   let objectiveKey = '';
-  let canSimulateEnd = false;
   let currentPhase = '';
   // Attente de connexion en cours (null une fois connecté).
   let waitingSince = null;
@@ -235,13 +233,6 @@ export function createUI(handlers) {
   }
   selectColor(selectedColor);
 
-  for (let value = MIN_CAPACITY; value <= MAX_CAPACITY; value += 1) {
-    $('max-players').append(new Option(`${value} joueurs`, value));
-  }
-  for (const value of TOURNAMENT_LENGTHS) {
-    $('game-count').append(new Option(`${value} manches`, value));
-  }
-
   // Tout bouton émet un clic sonore et rend le focus pour qu'Espace reste le saut.
   document.addEventListener('click', (event) => {
     const button = event.target.closest('button');
@@ -280,31 +271,11 @@ export function createUI(handlers) {
     event.target.value = event.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
   });
 
-  $('max-players').addEventListener('change', (event) => {
-    handlers.onSettings({ maxPlayers: Number(event.target.value) });
-    event.target.blur();
-  });
-  $('game-count').addEventListener('change', (event) => {
-    handlers.onSettings({ gameCount: Number(event.target.value) });
-    event.target.blur();
-  });
-  for (const radio of document.querySelectorAll('input[name="game-mode"]')) {
-    radio.addEventListener('change', () => {
-      handlers.onSettings({ mode: radio.value });
-      radio.blur();
-    });
-  }
-  $('game-selection').addEventListener('change', (event) => {
-    const checked = $('game-selection').querySelectorAll('input:checked');
-    handlers.onSettings({ selectedGames: [...checked].map((box) => box.value) });
-    event.target.blur();
-  });
-
-  $('admin-form').addEventListener('submit', (event) => {
+  $('developer-form').addEventListener('submit', (event) => {
     event.preventDefault();
-    const key = $('admin-key').value;
-    if (key) handlers.onAdminLogin(key);
-    $('admin-key').value = '';
+    const key = $('developer-key').value;
+    if (key) handlers.onDeveloperLogin(key);
+    $('developer-key').value = '';
   });
 
   $('debug-overlay').addEventListener('change', (event) => {
@@ -319,83 +290,19 @@ export function createUI(handlers) {
   }
 
   const clicks = {
-    'btn-add-bot': handlers.onAddBot,
-    'btn-remove-bot': handlers.onRemoveBot,
     'btn-quit': handlers.onQuitApp,
     'btn-back': handlers.onBack,
     'btn-create': handlers.onCreate,
-    'btn-copy': handlers.onCopyCode,
-    'btn-start': handlers.onStart,
     'btn-ready': handlers.onReady,
-    'btn-lobby-leave': handlers.onLeave,
     'btn-podium-leave': handlers.onLeave,
-    'btn-replay': handlers.onReplay,
-    'btn-simulate': handlers.onSimulateEnd,
+    'btn-return': handlers.onReturnToLobby,
     'btn-mute': handlers.onToggleMute,
     'btn-fullscreen': handlers.onFullscreen,
   };
   for (const [id, handler] of Object.entries(clicks)) $(id).addEventListener('click', handler);
 
-  function resetLeaveButton() {
-    clearTimeout(leaveTimeout);
-    leaveTimeout = null;
-    $('btn-leave').textContent = 'Quitter la partie';
-  }
-
   // Quitter en cours de partie demande une confirmation par un second clic.
-  $('btn-leave').addEventListener('click', () => {
-    if (leaveTimeout) {
-      resetLeaveButton();
-      handlers.onLeave();
-      return;
-    }
-    $('btn-leave').textContent = 'Confirmer ?';
-    leaveTimeout = setTimeout(resetLeaveButton, 3000);
-  });
-
-  function updateHostControls() {
-    $('lobby-settings').disabled = !isHost;
-    $('btn-start').hidden = !isHost;
-    $('lobby-waiting').hidden = isHost;
-    $('btn-replay').hidden = !isHost;
-    $('podium-waiting').hidden = isHost;
-    $('btn-simulate').hidden = !(isHost && canSimulateEnd && currentPhase === 'playing');
-    $('bot-buttons').hidden = !isHost;
-  }
-
-  // Panneau « Configuration de la partie » : le même pour tous, modifiable par l'hôte.
-  function renderSettings(room) {
-    const custom = room.mode === 'custom';
-    for (const radio of document.querySelectorAll('input[name="game-mode"]')) {
-      radio.checked = radio.value === room.mode;
-    }
-    $('tournament-options').hidden = custom;
-    $('custom-options').hidden = !custom;
-    $('game-count').value = String(room.gameCount);
-
-    // Les cases ne sont reconstruites que si la liste des mini-jeux change.
-    const ids = room.games.map((game) => game.id).join();
-    if ($('game-selection').dataset.games !== ids) {
-      $('game-selection').dataset.games = ids;
-      $('game-selection').replaceChildren(
-        ...room.games.map((game) => {
-          const label = element('label');
-          const box = element('input');
-          box.type = 'checkbox';
-          box.value = game.id;
-          label.append(box, element('span', '', game.name));
-          return label;
-        }),
-      );
-    }
-    for (const box of $('game-selection').querySelectorAll('input')) {
-      box.checked = room.selectedGames.includes(box.value);
-    }
-
-    const nothingSelected = custom && room.selectedGames.length === 0;
-    $('lobby-warning').hidden = !nothingSelected;
-    $('btn-start').disabled = nothingSelected;
-  }
+  const disarmLeave = confirmable($('btn-leave'), 'Confirmer ?', handlers.onLeave);
 
   // Objectif de vague : forme cible et décompte. info vaut null hors des mini-jeux qui en ont.
   function renderObjective(info) {
@@ -412,6 +319,23 @@ export function createUI(handlers) {
     objectiveKey = key;
     $('objective-shape').setAttribute('points', info.shape ? svgPoints(info.shape) : '');
     $('hud-objective').style.setProperty('--shape', info.shape ? SHAPES[info.shape].color : '');
+  }
+
+  // Armure et endurance. vitals vaut null pour qui n'en a pas : { hp, maxHp, stamina,
+  // sprinting, boosted }, stamina allant de 0 à 1.
+  function renderVitals(vitals) {
+    $('hud-vitals').hidden = !vitals;
+    if (!vitals) return;
+    const broken = vitals.hp < vitals.maxHp;
+    $('hud-armor').classList.toggle('broken', broken);
+    $('hud-armor-label').textContent = broken ? 'ARMURE BRISÉE' : 'ARMURE INTACTE';
+    let detail = broken ? 'Le prochain tir est fatal' : 'Encaisse un tir au corps';
+    if (vitals.boosted) detail = 'ADRÉNALINE : courez !';
+    $('hud-armor-detail').textContent = detail;
+    $('hud-armor').classList.toggle('boosted', vitals.boosted);
+    $('hud-endurance').classList.toggle('sprinting', vitals.sprinting);
+    $('hud-endurance').classList.toggle('low', vitals.stamina < 0.25);
+    $('hud-stamina').style.width = `${vitals.stamina * 100}%`;
   }
 
   function startPhaseTimer(payload, render) {
@@ -431,11 +355,29 @@ export function createUI(handlers) {
     button.textContent = confirmed ? '✔ Vous êtes prêt' : 'Prêt';
   }
 
-  function renderReady({ readyIds, playerCount }, selfId) {
+  // Pastilles des joueurs connectés, cochées dès qu'ils sont prêts.
+  function renderReadyCrew() {
+    if (!readyStatus) return;
+    $('rules-crew').replaceChildren(
+      ...roomPlayers
+        .filter((player) => player.connected)
+        .map((player) => {
+          const ready = readyStatus.readyIds.includes(player.id);
+          const item = element('li', ready ? 'ready' : '');
+          item.append(playerTag(player, null), element('i', '', ready ? '✔' : '…'));
+          return item;
+        }),
+    );
+  }
+
+  function renderReady(status, selfId) {
+    readyStatus = status;
+    const { readyIds, playerCount } = status;
     const plural = playerCount > 1 ? 's' : '';
     $('rules-ready').textContent =
       `${readyIds.length} / ${playerCount} joueur${plural} prêt${plural}`;
     setReadyButton(readyIds.includes(selfId));
+    renderReadyCrew();
   }
 
   // Rôle annoncé pendant une préparation ; blind masque aussi la scène.
@@ -450,12 +392,23 @@ export function createUI(handlers) {
     $('briefing-mission').textContent = briefing.mission;
   }
 
+  function clearHudEffects() {
+    $('hud-damage').classList.remove('flash');
+    $('hud-hitmarker').className = 'hitmarker';
+  }
+
   const api = {
     showScreen(name) {
       for (const screen of SCREENS) $(`screen-${screen}`).hidden = screen !== name;
       $('btn-leave').hidden = !TOURNAMENT_SCREENS.has(name);
-      resetLeaveButton();
+      disarmLeave();
       if (name !== 'rules' && name !== 'scores') phaseTimer = null;
+      // La dernière élimination d'une manche reste lisible sur le tableau des scores.
+      if (name !== 'game' && name !== 'scores') killfeed.clear();
+      if (name !== 'game') {
+        clearHudEffects();
+        adminMenu.setPhase(PARTY_SCREENS.has(name) ? name : '');
+      }
     },
 
     setProfile(profile) {
@@ -474,14 +427,34 @@ export function createUI(handlers) {
       $('btn-join').disabled = busy;
     },
 
-    setHost(value) {
-      isHost = value;
-      updateHostControls();
+    // État du salon : lobby, badges et menu de l'Admin. À appeler à chaque changement.
+    setRoom(room, selfId) {
+      const isAdmin = room.adminId === selfId;
+      roomPlayers = room.players;
+      setAdminId(room.adminId);
+      lobby.render(room, selfId);
+      adminMenu.setRoom(room, selfId);
+      if (currentPhase === 'rules') renderReadyCrew();
+      $('btn-return').hidden = !isAdmin;
+      $('podium-waiting').hidden = isAdmin;
     },
 
-    // État du mode admin affiché à l'accueil ; sa perte referme le panneau de debug.
-    setAdmin(value, message = '') {
-      $('admin-status').textContent = message;
+    // Le joueur n'est plus dans un salon.
+    clearRoom() {
+      roomPlayers = [];
+      readyStatus = null;
+      currentPhase = '';
+      setAdminId(null);
+      adminMenu.setRoom(null, null);
+    },
+
+    addChatMessage(message, selfId) {
+      lobby.addMessage(message, selfId);
+    },
+
+    // État du mode développeur affiché à l'accueil ; sa perte referme le panneau de debug.
+    setDeveloper(value, message = '') {
+      $('developer-status').textContent = message;
       if (!value) api.showDebugPanel(false);
     },
 
@@ -496,33 +469,6 @@ export function createUI(handlers) {
       debugPaused = paused;
       $('debug-actions').hidden = !hasGame;
       $('debug-pause').textContent = paused ? 'Reprendre les vagues' : 'Pause des vagues';
-    },
-
-    renderLobby(room, selfId) {
-      $('lobby-code').textContent = room.code;
-      $('player-count').textContent = `${room.players.length} / ${room.maxPlayers}`;
-
-      const items = room.players.map((player) => {
-        const item = element('li');
-        item.style.setProperty('--player', player.color);
-        item.append(playerTag(player, selfId));
-        if (player.id === room.hostId) item.append(element('small', 'badge host', 'hôte'));
-        return item;
-      });
-      for (let i = room.players.length; i < room.maxPlayers; i += 1) {
-        items.push(element('li', 'empty', 'Place libre'));
-      }
-      $('lobby-players').replaceChildren(...items);
-
-      $('max-players').value = String(room.maxPlayers);
-      for (const option of $('max-players').options) {
-        option.disabled = Number(option.value) < room.players.length;
-      }
-      renderSettings(room);
-      $('btn-add-bot').disabled = room.players.length >= room.maxPlayers;
-      $('btn-remove-bot').disabled = !room.players.some((player) => player.bot);
-      isHost = room.hostId === selfId;
-      updateHostControls();
     },
 
     showRules(payload, selfId) {
@@ -554,14 +500,17 @@ export function createUI(handlers) {
 
     showHud(payload, controlsHint) {
       currentPhase = payload.phase;
-      canSimulateEnd = payload.canSimulateEnd;
       hudSignature = '';
       hudRound = payload.round;
       $('hud-round').textContent = roundLabel(payload.round);
       $('hud-game').textContent = payload.game.name;
       $('hud-controls').textContent = controlsHint;
       api.showScreen('game');
-      updateHostControls();
+      adminMenu.setPhase(payload.phase);
+      if (payload.phase === 'countdown') {
+        killfeed.clear();
+        clearHudEffects();
+      }
     },
 
     // Les champs propres au mini-jeu viennent de describeHud et de hudInfo
@@ -579,10 +528,12 @@ export function createUI(handlers) {
       crosshair,
       zoomed,
       briefing,
+      vitals,
       players,
       objective,
     }) {
       renderObjective(objective ?? null);
+      renderVitals(spectating ? null : (vitals ?? null));
       $('hud-timer').textContent = formatTime(timeLeftMs);
       $('hud-alive').textContent = counter;
       $('hud-role').hidden = !role;
@@ -596,6 +547,8 @@ export function createUI(handlers) {
         $('hud-cooldown').style.width = `${(1 - action.cooldown) * 100}%`;
       }
       $('hud-spectator').hidden = !spectating;
+      // Un spectateur n'a plus de commandes de jeu : sa bannière prend leur place.
+      $('hud-controls').hidden = spectating;
       $('hud-spectator-title').textContent = spectatorTitle;
       $('hud-spectator').classList.toggle(
         'saved',
@@ -627,15 +580,28 @@ export function createUI(handlers) {
       );
     },
 
+    // Écran qui rougit quand le joueur local est touché.
+    flashDamage() {
+      replay($('hud-damage'), 'flash');
+    },
+
+    // Confirmation d'un tir réussi : blanche au corps, rouge à la tête.
+    hitmarker(zone) {
+      $('hud-hitmarker').className = `hitmarker ${zone}`;
+      replay($('hud-hitmarker'), 'show');
+    },
+
+    addKill(entry) {
+      killfeed.add(entry);
+    },
+
     showCountdown(value) {
       const node = $('countdown');
       clearTimeout(countdownTimeout);
       node.textContent = value === 0 ? 'GO !' : String(value);
       node.hidden = false;
       // Relance l'animation pour chaque nouvelle valeur.
-      node.classList.remove('pop');
-      void node.offsetWidth;
-      node.classList.add('pop');
+      replay(node, 'pop');
       if (value === 0) countdownTimeout = setTimeout(api.clearCountdown, 800);
     },
 
@@ -669,8 +635,10 @@ export function createUI(handlers) {
       const steps = payload.standings.slice(0, 3).map((entry, index) => {
         const step = element('div', `step place-${index + 1}`);
         step.style.setProperty('--player', entry.color);
+        const name = element('div', 'step-name');
+        name.append(playerTag(entry, null));
         step.append(
-          element('div', 'step-name', entry.name),
+          name,
           element('div', 'step-score', `${entry.score} pts`),
           element('div', 'step-block', ordinal(entry.rank)),
         );
@@ -691,7 +659,6 @@ export function createUI(handlers) {
         ),
       );
       api.showScreen('podium');
-      updateHostControls();
     },
 
     setMuted(muted) {
