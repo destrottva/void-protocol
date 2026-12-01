@@ -10,6 +10,7 @@
 import { createDotTexture } from '../engine/effects.js';
 import { SHAPES } from '../engine/shapes.js';
 import * as THREE from '../engine/three.js';
+import { createHolographicView } from './HolographicView.js';
 
 const TEXTURE_SIZE = 512;
 const SLAB_THICKNESS = 0.5;
@@ -23,6 +24,11 @@ const RISE_DEPTH = 14;
 // Durée du tremblement d'alerte avant la chute des mauvaises dalles.
 const WARNING_MS = 600;
 const VANISH_TRIGGER = 0.35;
+// Mur de lumière autour de chaque dalle, lisible de loin à hauteur d'homme : bas au repos,
+// beaucoup plus haut sur les dalles de la forme cible (les dalles sûres).
+const FENCE_HEIGHT = 1.1;
+const FENCE_REST = 0.2;
+const FENCE_SAFE_BOOST = 1;
 
 const clamp01 = (value) => Math.min(1, Math.max(0, value));
 const easeOutCubic = (value) => 1 - (1 - value) ** 3;
@@ -171,9 +177,9 @@ function createGlowTexture(shape) {
 
   // Contour néon net, avec un léger halo.
   context.strokeStyle = '#ffffff';
-  context.shadowBlur = 26;
-  context.lineWidth = 14;
-  roundedPanel(context, 15, 36);
+  context.shadowBlur = 34;
+  context.lineWidth = 24;
+  roundedPanel(context, 20, 36);
   context.stroke();
 
   if (shape) {
@@ -222,11 +228,26 @@ function createDeckMaterials(shape) {
   return {
     color,
     textures: [metal, glow],
-    steady: material(0.9),
-    target: material(1),
-    doomed: material(1),
-    dim: material(0.35),
+    steady: material(1.3),
+    target: material(1.7),
+    doomed: material(1.3),
+    dim: material(0.45),
   };
+}
+
+// Dégradé vertical du mur de lumière : intense au pied, transparent au sommet.
+function createFenceTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 8;
+  canvas.height = 64;
+  const context = canvas.getContext('2d');
+  const gradient = context.createLinearGradient(0, 64, 0, 0);
+  gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  gradient.addColorStop(0.35, 'rgba(255, 255, 255, 0.55)');
+  gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 8, 64);
+  return toTexture(canvas);
 }
 
 function createLabelSprite() {
@@ -275,6 +296,10 @@ function createScene(setup) {
   const blank = createDeckMaterials(null);
   const decks = shapes.map((id) => createDeckMaterials(id));
   const slabGeometry = new THREE.BoxGeometry(tileHalf * 2, SLAB_THICKNESS, tileHalf * 2);
+  const fenceGeometry = new THREE.BoxGeometry(tileHalf * 2, FENCE_HEIGHT, tileHalf * 2);
+  fenceGeometry.translate(0, FENCE_HEIGHT / 2, 0);
+  const fenceTexture = createFenceTexture();
+  const hiddenMaterial = new THREE.MeshBasicMaterial({ visible: false });
 
   const tiles = [];
   for (let index = 0; index < grid * grid; index += 1) {
@@ -289,10 +314,35 @@ function createScene(setup) {
     slab.receiveShadow = true;
     root.add(slab);
 
+    const fenceMaterial = new THREE.MeshBasicMaterial({
+      map: fenceTexture,
+      color: BLANK_COLOR,
+      transparent: true,
+      opacity: 0.8,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      // Faces extérieures seulement : de l'intérieur de la dalle, le mur ne gêne pas la vue.
+      side: THREE.FrontSide,
+      toneMapped: false,
+    });
+    // Ordre des faces d'un cube : +x, -x, +y, -y, +z, -z ; seuls les 4 côtés sont visibles.
+    const fence = new THREE.Mesh(fenceGeometry, [
+      fenceMaterial,
+      fenceMaterial,
+      hiddenMaterial,
+      hiddenMaterial,
+      fenceMaterial,
+      fenceMaterial,
+    ]);
+    fence.position.y = SLAB_THICKNESS / 2;
+    slab.add(fence);
+
     tiles.push({
       index,
       root,
       slab,
+      fence,
+      fenceMaterial,
       materials,
       // Dernière forme affichée : une dalle qui se désintègre la conserve.
       shape: -1,
@@ -482,15 +532,15 @@ function createScene(setup) {
     for (const deck of decks) {
       if (announcing) {
         deck.target.emissive.copy(deck.color);
-        deck.target.emissiveIntensity = 1 + 0.22 * Math.sin(time * 7);
+        deck.target.emissiveIntensity = 1.7 + 0.3 * Math.sin(time * 7);
       } else {
         // Les dalles qui restent clignotent vers le blanc : ce sont les dalles sûres.
         deck.target.emissive.copy(deck.color).lerp(WHITE, 0.22 + 0.2 * Math.sin(time * 9));
-        deck.target.emissiveIntensity = 1.1;
+        deck.target.emissiveIntensity = 1.8;
       }
       const alarm = warning > 0 ? 0.35 + 0.65 * flash : 1;
       deck.doomed.emissive.copy(deck.color).lerp(DANGER_COLOR, alarm);
-      deck.doomed.emissiveIntensity = warning > 0 ? 0.8 + 0.5 * flash : 0.75;
+      deck.doomed.emissiveIntensity = warning > 0 ? 1.2 + 0.6 * flash : 1.1;
     }
   }
 
@@ -531,6 +581,20 @@ function createScene(setup) {
       else if (fallen) mood = 'dim';
       else if (isTarget && stage !== 'idle') mood = 'target';
       tile.materials[2] = deck[mood];
+
+      // Mur de lumière : couleur de la forme, rouge clignotant sur une dalle condamnée, blanc
+      // clignotant sur une dalle sûre, et bien plus haut sur les dalles de la forme cible.
+      const safe = isTarget && stage !== 'idle';
+      tile.fenceMaterial.color.copy(deck.color);
+      if (doomed) {
+        tile.fenceMaterial.color.lerp(DANGER_COLOR, 0.5 + 0.5 * Math.sin(time * 30));
+      } else if (safe && stage !== 'announce') {
+        tile.fenceMaterial.color.lerp(WHITE, 0.22 + 0.2 * Math.sin(time * 9));
+      }
+      tile.fence.scale.y = Math.max(
+        0.05,
+        FENCE_REST + (safe ? FENCE_SAFE_BOOST * (1 + 0.12 * Math.sin(time * 6)) : 0),
+      );
 
       const { slab } = tile;
       slab.visible = true;
@@ -653,7 +717,11 @@ function createScene(setup) {
         for (const mood of ['steady', 'target', 'doomed', 'dim']) deck[mood].dispose();
         for (const texture of deck.textures) texture.dispose();
       }
-      for (const geometry of [shardGeometry, flashGeometry, waveGeometry]) geometry.dispose();
+      for (const geometry of [shardGeometry, flashGeometry, waveGeometry, fenceGeometry]) {
+        geometry.dispose();
+      }
+      fenceTexture.dispose();
+      hiddenMaterial.dispose();
       dotTexture.dispose();
     },
   };
@@ -664,4 +732,5 @@ export default Object.freeze({
   controlsHint: 'ZQSD / flèches : bouger · Espace : sauter · E / clic : onde de choc',
   pushStyle: 'electric',
   createScene,
+  createView: createHolographicView,
 });

@@ -109,7 +109,12 @@ class HolographicRound {
         alive: true,
         cooldown: 0,
         stun: 0,
-        heldInput: { ...NEUTRAL_INPUT },
+        // Dernières entrées reçues et regard du joueur (null tant qu'aucun regard n'est reçu,
+        // et pour un bot : ses entrées sont alors dans le repère du monde).
+        rawInput: { ...NEUTRAL_INPUT },
+        yaw: null,
+        // Hauteur du regard, diffusée aux autres joueurs et reprise au début de la manche.
+        pitch: 0,
         pushedBy: null,
         creditLeft: 0,
         recovery: 0,
@@ -135,8 +140,21 @@ class HolographicRound {
   setInput(playerId, input, live) {
     const fighter = this.#fighters.get(playerId);
     if (!fighter?.alive) return;
-    fighter.heldInput = { ...input };
-    receiveInput(fighter.body, input, live);
+    fighter.rawInput = { x: input.x, z: input.z, jump: input.jump, action: input.action };
+    // Avec un regard (vue subjective), x et z sont relatifs à lui.
+    if (Number.isFinite(input.yaw)) fighter.yaw = input.yaw;
+    if (Number.isFinite(input.pitch)) fighter.pitch = input.pitch;
+    receiveInput(fighter.body, this.#worldInput(fighter), live);
+  }
+
+  // Entrées du joueur dans le repère du monde. Lacet 0 : regard vers -z ; x > 0 va à droite
+  // du regard, z > 0 en arrière.
+  #worldInput(fighter) {
+    const { x, z, jump, action } = fighter.rawInput;
+    if (fighter.yaw === null) return { x, z, jump, action };
+    const cos = Math.cos(fighter.yaw);
+    const sin = Math.sin(fighter.yaw);
+    return { x: x * cos + z * sin, z: z * cos - x * sin, jump, action };
   }
 
   removePlayer(playerId) {
@@ -154,6 +172,11 @@ class HolographicRound {
     for (const fighter of alive) {
       fighter.cooldown = Math.max(0, fighter.cooldown - dt);
       this.#updateStun(fighter, dt);
+      if (fighter.yaw !== null) {
+        // Le joueur fait face à son regard : la poussée part exactement où il regarde.
+        fighter.body.facing = fighter.yaw + Math.PI;
+        if (fighter.stun === 0) fighter.body.input = this.#worldInput(fighter);
+      }
       const wantsPush = consumeAction(fighter.body);
       const canPush =
         fighter.cooldown === 0 &&
@@ -169,6 +192,7 @@ class HolographicRound {
     this.#reverseOrder = !this.#reverseOrder;
     for (const fighter of this.#reverseOrder ? alive.toReversed() : alive) {
       const { jumped } = stepBody(fighter.body, dt, (x, z) => this.#isSupported(x, z), bodies);
+      if (fighter.yaw !== null) fighter.body.facing = fighter.yaw + Math.PI;
       if (jumped) events.push({ type: 'jump', playerId: fighter.id });
     }
 
@@ -190,12 +214,13 @@ class HolographicRound {
   }
 
   getState() {
-    return [...this.#fighters.values()].map(({ id, body, alive, cooldown, stun }) => ({
+    return [...this.#fighters.values()].map(({ id, body, alive, cooldown, stun, pitch }) => ({
       id,
       x: round(body.x),
       y: round(body.y),
       z: round(body.z),
       ry: round(body.facing),
+      pitch: round(pitch),
       alive,
       grounded: body.grounded,
       cooldown: round(cooldown / PUSH.cooldown),
@@ -405,7 +430,7 @@ class HolographicRound {
       fighter.body.jumpBuffer = 0;
       fighter.body.actionQueued = false;
     } else {
-      fighter.body.input = { ...fighter.heldInput };
+      fighter.body.input = this.#worldInput(fighter);
     }
   }
 

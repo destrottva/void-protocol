@@ -274,7 +274,7 @@ function orientView() {
   const { view } = gameManager;
   const self = selfFighter();
   if (!view || !self?.alive) return;
-  input.setLook({ yaw: self.ry - Math.PI, pitch: self.pitch });
+  input.setLook({ yaw: self.ry - Math.PI, pitch: self.pitch ?? 0 });
   if (phase.phase === 'countdown' && view.role) {
     audio.play(view.role === 'sniper' ? 'hunter' : 'fugitive');
   }
@@ -463,9 +463,12 @@ network.on('game:event', (event) => {
       break;
     case 'push':
       audio.play('push', isSelf ? 1 : 0.5);
+      // En vue subjective, l'onde de choc lancée éclaire l'écran de son auteur.
+      if (isSelf && gameManager.view) ui.flashParry();
       break;
     case 'stun':
       audio.play('stun', isSelf ? 1 : 0.6);
+      if (isSelf) ui.flashStun();
       break;
     case 'eliminated':
       audio.play('eliminated', isSelf ? 1 : 0.6);
