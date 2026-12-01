@@ -335,6 +335,86 @@ export function createAudio() {
       tone({ from: 400, to: 90, duration: 1.1, type: 'sawtooth', volume: 0.35 * v });
       noise({ from: 1400, to: 120, duration: 1, volume: 0.35 * v });
     },
+    // Gravité Zéro
+    gravityWarn: (v) => {
+      tone({ from: 440, duration: 0.14, type: 'square', volume: 0.28 * v });
+      tone({ from: 440, duration: 0.14, type: 'square', volume: 0.28 * v, delay: 0.22 });
+    },
+    gravityShift: (v) => {
+      tone({ from: 90, to: 320, duration: 0.7, type: 'sawtooth', volume: 0.32 * v });
+      noise({ from: 300, to: 2400, duration: 0.7, volume: 0.3 * v });
+    },
+    impulseCannon: (v) => {
+      tone({ from: 220, to: 50, duration: 0.3, type: 'sawtooth', volume: 0.5 * v });
+      noise({ from: 2600, to: 300, duration: 0.25, volume: 0.45 * v });
+    },
+    // Pluie de Météores
+    meteorBeep: (v) => {
+      tone({ from: 1500, duration: 0.07, type: 'square', volume: 0.22 * v });
+    },
+    meteorAlert: (v) => {
+      tone({ from: 700, to: 1100, duration: 0.2, type: 'sawtooth', volume: 0.3 * v });
+      tone({ from: 700, to: 1100, duration: 0.2, type: 'sawtooth', volume: 0.3 * v, delay: 0.24 });
+    },
+    meteorWhistle: (v) => {
+      tone({ from: 2600, to: 380, duration: 1.4, type: 'sine', volume: 0.3 * v });
+      noise({ from: 3000, to: 500, duration: 1.4, volume: 0.12 * v });
+    },
+    meteorImpact: (v) => {
+      tone({ from: 130, to: 36, duration: 0.9, type: 'sine', volume: 0.7 * v });
+      noise({ from: 1800, to: 80, duration: 0.9, volume: 0.65 * v });
+    },
+    bubble: (v) => {
+      tone({ from: 500, to: 1300, duration: 0.18, type: 'sine', volume: 0.4 * v });
+      tone({ from: 1300, to: 800, duration: 0.25, type: 'triangle', volume: 0.3 * v, delay: 0.1 });
+    },
+    // Protocole Fantôme
+    ghostStep: (v) => {
+      noise({ from: 900, to: 300, duration: 0.09, volume: 0.35 * v });
+      tone({ from: 160, to: 90, duration: 0.08, type: 'triangle', volume: 0.25 * v });
+    },
+    sonarPing: (v) => {
+      tone({ from: 1500, to: 1480, duration: 0.9, type: 'sine', volume: 0.4 * v });
+      tone({ from: 750, duration: 0.6, type: 'sine', volume: 0.2 * v, delay: 0.05 });
+    },
+    sonarReveal: (v) => {
+      tone({ from: 900, to: 400, duration: 0.35, type: 'square', volume: 0.3 * v });
+      tone({ from: 400, to: 900, duration: 0.2, type: 'square', volume: 0.25 * v, delay: 0.35 });
+    },
+    ghostArmed: (v) => {
+      tone({ from: 300, to: 900, duration: 0.25, type: 'sawtooth', volume: 0.3 * v });
+    },
+    ghostDash: (v) => {
+      tone({ from: 1100, to: 140, duration: 0.4, type: 'sawtooth', volume: 0.45 * v });
+      noise({ from: 4000, to: 400, duration: 0.4, volume: 0.45 * v });
+    },
+    plasmaHit: (v) => {
+      noise({ from: 3600, to: 200, duration: 0.5, volume: 0.6 * v });
+      tone({ from: 260, to: 50, duration: 0.5, type: 'square', volume: 0.45 * v });
+    },
+    redFlash: (v) => {
+      tone({ from: 880, to: 220, duration: 0.8, type: 'sawtooth', volume: 0.4 * v });
+      tone({ from: 880, to: 220, duration: 0.8, type: 'square', volume: 0.2 * v, delay: 0.02 });
+    },
+    // L'Œil de la Sentinelle
+    sentinelAlarm: (v) => {
+      tone({ from: 1800, to: 1200, duration: 0.18, type: 'square', volume: 0.3 * v });
+    },
+    sentinelLaser: (v) => {
+      tone({ from: 2400, to: 160, duration: 0.3, type: 'sawtooth', volume: 0.5 * v });
+      noise({ from: 5000, to: 800, duration: 0.2, volume: 0.35 * v });
+    },
+    sentinelGreen: (v) => {
+      tone({ from: 660, duration: 0.15, type: 'sine', volume: 0.35 * v });
+      tone({ from: 990, duration: 0.25, type: 'sine', volume: 0.3 * v, delay: 0.12 });
+    },
+    jamWave: (v) => {
+      tone({ from: 200, to: 1400, duration: 0.4, type: 'sawtooth', volume: 0.35 * v });
+      noise({ from: 800, to: 5000, duration: 0.4, volume: 0.3 * v });
+    },
+    microShield: (v) => {
+      tone({ from: 1000, to: 1700, duration: 0.2, type: 'triangle', volume: 0.4 * v });
+    },
     roundWin: (v) => {
       [523, 659, 784].forEach((frequency, index) => {
         tone({ from: frequency, duration: 0.2, type: 'triangle', volume: 0.5 * v, delay: index * 0.1 });

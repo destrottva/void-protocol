@@ -562,6 +562,24 @@ network.on('game:event', (event) => {
     case 'tilesZap':
     case 'wave':
     case 'domeShrink':
+    // Nouveaux mini-jeux : sons et effets sont joués par leur vue (drainSounds).
+    case 'sonar':
+    case 'ghostDash':
+    case 'redFlash':
+    case 'sentinelAlert':
+    case 'sentinelRed':
+    case 'sentinelGreen':
+    case 'sentinelShield':
+    case 'jam':
+    case 'gravityWarn':
+    case 'gravityShift':
+    case 'impulse':
+    case 'meteorWarn':
+    case 'meteorImpact':
+    case 'bubble':
+      break;
+    case 'sentinelHit':
+      if (isSelf && !event.blocked) ui.flashDamage();
       break;
     default:
       console.warn('Événement inconnu :', event.type);

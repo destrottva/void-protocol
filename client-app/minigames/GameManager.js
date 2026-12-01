@@ -27,9 +27,13 @@ import { createEffects } from '../engine/effects.js';
 import * as THREE from '../engine/three.js';
 import balayageLaser from './BalayageLaser.js';
 import hangarEscape from './HangarEscape.js';
+import ghostProtocol from './GhostProtocol.js';
 import holographicProtocols from './HolographicProtocols.js';
+import meteorRain from './MeteorRain.js';
 import noyauInstable from './NoyauInstable.js';
 import orbitalBombardment from './OrbitalBombardment.js';
+import sentinelEye from './SentinelEye.js';
+import zeroGravity from './ZeroGravity.js';
 import zoneQuarantaine from './ZoneQuarantaine.js';
 
 // Tous les mini-jeux que le client sait afficher : le serveur décide de ce qui est joué.
@@ -41,6 +45,10 @@ const MINI_GAMES = new Map(
     noyauInstable,
     balayageLaser,
     zoneQuarantaine,
+    ghostProtocol,
+    sentinelEye,
+    zeroGravity,
+    meteorRain,
   ].map((game) => [game.id, game]),
 );
 const HITBOX_COLOR = '#39ff14';

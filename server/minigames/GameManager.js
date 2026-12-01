@@ -8,7 +8,7 @@
 //   step(dt, { live, timeMs }) -> { events, eliminations: [{ playerId, by, cause }] },
 //   getState()
 // cause précise comment un joueur est éliminé (killfeed) : 'fall', 'shot', 'headshot',
-// 'orb', 'explosion', 'laser' ou 'radiation'. Le gestionnaire ajoute 'disconnect' pour un départ en pleine manche.
+// 'orb', 'explosion', 'laser', 'radiation', 'plasma', 'sentinel' ou 'meteor'. Le gestionnaire ajoute 'disconnect' pour un départ en pleine manche.
 //
 // Compléments facultatifs du module :
 //   prepMs : préparation à la place du simple compte à rebours. La simulation tourne déjà
@@ -39,15 +39,23 @@
 import { TICK_RATE, TIMINGS } from '../config.js';
 import balayageLaser from './BalayageLaser.js';
 import { createPilot as createLaserPilot } from './BalayageLaserBot.js';
+import ghostProtocol from './GhostProtocol.js';
+import { createPilot as createGhostPilot } from './GhostProtocolBot.js';
 import hangarEscape from './HangarEscape.js';
 import { createPilot as createHangarPilot } from './HangarEscapeBot.js';
 import HolographicProtocols from './HolographicProtocols.js';
 import { createPilot as createHolographicPilot } from './HolographicProtocolsBot.js';
+import meteorRain from './MeteorRain.js';
+import { createPilot as createMeteorPilot } from './MeteorRainBot.js';
 import noyauInstable from './NoyauInstable.js';
 import { createPilot as createCorePilot } from './NoyauInstableBot.js';
 import orbitalBombardment from './OrbitalBombardment.js';
 import { createPilot as createOrbitalPilot } from './OrbitalBombardmentBot.js';
+import sentinelEye from './SentinelEye.js';
+import { createPilot as createSentinelPilot } from './SentinelEyeBot.js';
 import { rankPerformances, rankRound, rankStandings } from './scoring.js';
+import zeroGravity from './ZeroGravity.js';
+import { createPilot as createGravityPilot } from './ZeroGravityBot.js';
 import zoneQuarantaine from './ZoneQuarantaine.js';
 import { createPilot as createQuarantinePilot } from './ZoneQuarantaineBot.js';
 
@@ -60,6 +68,10 @@ export const MINI_GAMES = Object.freeze([
   noyauInstable,
   balayageLaser,
   zoneQuarantaine,
+  ghostProtocol,
+  sentinelEye,
+  zeroGravity,
+  meteorRain,
 ]);
 
 // Pilotes des bots. Sans pilote, les bots d'un mini-jeu restent immobiles.
@@ -70,6 +82,10 @@ const BOT_PILOTS = new Map([
   [noyauInstable.id, createCorePilot],
   [balayageLaser.id, createLaserPilot],
   [zoneQuarantaine.id, createQuarantinePilot],
+  [ghostProtocol.id, createGhostPilot],
+  [sentinelEye.id, createSentinelPilot],
+  [zeroGravity.id, createGravityPilot],
+  [meteorRain.id, createMeteorPilot],
 ]);
 
 const MAX_STEPS_PER_FRAME = 5;

@@ -181,8 +181,9 @@ function slideOffHead(body, support, previousDistance, dt, obstacles) {
 
 // Avance un avatar d'un pas. isSupported(x, z) indique si un sol existe à cet endroit ;
 // bodies liste les avatars solides (celui qui avance peut y figurer).
+// gravityScale multiplie la gravité (1 par défaut : comportement habituel).
 // Renvoie { jumped } pour permettre au mini-jeu de diffuser l'événement.
-export function stepBody(body, dt, isSupported, bodies = []) {
+export function stepBody(body, dt, isSupported, bodies = [], gravityScale = 1) {
   const obstacles = body.falling ? [] : bodies.filter((o) => o !== body && !o.falling);
 
   let { x: inputX, z: inputZ } = body.input;
@@ -228,7 +229,7 @@ export function stepBody(body, dt, isSupported, bodies = []) {
     body.z = previousZ;
   }
 
-  body.vy -= PHYSICS.gravity * dt;
+  body.vy -= PHYSICS.gravity * gravityScale * dt;
   const support = moveVertically(body, body.vy * dt, obstacles);
   if (support) {
     const previousDistance = Math.hypot(previousX - support.x, previousZ - support.z);

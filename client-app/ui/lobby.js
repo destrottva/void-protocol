@@ -50,6 +50,22 @@ const GAME_CARDS = Object.freeze({
     icon: 'radiation',
     tagline: 'Restez sous le dôme, l’oxygène s’épuise dehors.',
   },
+  'ghost-protocol': {
+    icon: 'ghost',
+    tagline: 'Avancez dans l’ombre, sonar puis ruée plasma.',
+  },
+  'sentinel-eye': {
+    icon: 'eye',
+    tagline: 'Figez-vous quand l’œil rougit, atteignez le terminal.',
+  },
+  'zero-gravity': {
+    icon: 'gravity',
+    tagline: 'Dérivez parmi les débris et éjectez vos rivaux.',
+  },
+  'meteor-rain': {
+    icon: 'meteor',
+    tagline: 'Fuyez les cercles rouges sur une plateforme qui s’effrite.',
+  },
 });
 
 const plural = (count, word) => `${count} ${word}${count > 1 ? 's' : ''}`;

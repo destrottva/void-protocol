@@ -13,7 +13,7 @@ function name(player) {
 
 // Fragments affichés pour un événement ; les tournures évitent tout accord de genre.
 function describe({ victim, killer, cause, self }) {
-  if (cause === 'escaped') return [name(victim), ' a atteint le sas'];
+  if (cause === 'escaped') return [name(victim), ' a atteint la sortie'];
   if (cause === 'disconnect') return [name(victim), ' a quitté la partie'];
   if (killer) {
     const parts = [name(killer), ' a éliminé ', name(victim)];
@@ -22,12 +22,18 @@ function describe({ victim, killer, cause, self }) {
     if (cause === 'explosion') parts.push(element('em', 'tag', '(Explosion)'));
     if (cause === 'laser') parts.push(element('em', 'tag', '(Laser)'));
     if (cause === 'radiation') parts.push(element('em', 'tag', '(Radiations)'));
+    if (cause === 'plasma') parts.push(element('em', 'tag', '(Ruée plasma)'));
+    if (cause === 'sentinel') parts.push(element('em', 'tag', '(Sentinelle)'));
+    if (cause === 'meteor') parts.push(element('em', 'tag', '(Météore)'));
     return parts;
   }
   if (cause === 'fall') return [name(victim), ' a chuté dans le vide'];
   if (cause === 'explosion') return [name(victim), ' a été pulvérisé par le noyau'];
   if (cause === 'laser') return [name(victim), ' a été découpé par les lasers'];
   if (cause === 'radiation') return [name(victim), ' a succombé aux radiations'];
+  if (cause === 'plasma') return [name(victim), ' a été foudroyé par le plasma'];
+  if (cause === 'sentinel') return [name(victim), ' a été abattu par la Sentinelle'];
+  if (cause === 'meteor') return [name(victim), ' a été écrasé par un météore'];
   return [name(victim), self ? ' : vous êtes hors jeu' : ' est hors jeu'];
 }
 

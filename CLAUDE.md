@@ -42,7 +42,20 @@ server/                      Serveur de jeu
     ZoneQuarantaine.js       Mini-jeu « Zone de Quarantaine » : oxygène, dôme, onde
     QuarantineArena.js       Pont du croiseur, abris, dôme mobile
     ZoneQuarantaineBot.js    Pilote des bots de « Zone de Quarantaine »
+    GhostProtocol.js         Mini-jeu « Protocole Fantôme » : bruit, sonar, ruée plasma
+    GhostArena.js            Labyrinthe généré de « Protocole Fantôme »
+    GhostProtocolBot.js      Pilote des bots de « Protocole Fantôme »
+    SentinelEye.js           Mini-jeu « L'Œil de la Sentinelle » : phases, tirs, brouillage
+    SentinelArena.js         Hall de la Sentinelle : obstacles, départ, terminal
+    SentinelEyeBot.js        Pilote des bots de « L'Œil de la Sentinelle »
+    ZeroGravity.js           Mini-jeu « Gravité Zéro » : gravité variable, canon à impulsion
+    DebrisField.js           Champ de débris flottants de « Gravité Zéro »
+    ZeroGravityBot.js        Pilote des bots de « Gravité Zéro »
+    MeteorRain.js            Mini-jeu « Pluie de Météores » : cibles, impacts, bulle
+    MeteorArena.js           Plateforme en plaques destructibles
+    MeteorRainBot.js         Pilote des bots de « Pluie de Météores »
     shared/
+      gridPath.js            Chemins sur grille (labyrinthe de « Protocole Fantôme »)
       avatarPhysics.js       Physique des avatars sur plateforme (vue plongeante)
       boxPhysics.js          Physique parmi des obstacles, accroupissement, lancer de rayon
       fpsMath.js             Outils communs des mini-jeux FPS : angles, distances, déplacement
@@ -97,6 +110,14 @@ client-app/                  Application de bureau
     BalayageView.js          Vue subjective de « Balayage Laser » : caméra, glissade, HUD
     ZoneQuarantaine.js       Décor de « Zone de Quarantaine » : pont, tempête, dôme
     QuarantineView.js        Vue subjective de « Zone de Quarantaine » : oxygène, onde, HUD
+    GhostProtocol.js         Décor de « Protocole Fantôme » : labyrinthe sombre, néons
+    GhostView.js             Vue subjective de « Protocole Fantôme » : anneaux de bruit, sonar, ruée
+    SentinelEye.js           Décor de « L'Œil de la Sentinelle » : hall, tourelle, terminal
+    SentinelView.js          Vue subjective de la Sentinelle : faisceau, micro-bouclier, HUD
+    ZeroGravity.js           Décor de « Gravité Zéro » : débris flottants, vide
+    ZeroGravityView.js       Vue subjective de « Gravité Zéro » : gravité, canon, HUD
+    MeteorRain.js            Décor de « Pluie de Météores » : plaques, cercles d'alerte, météores
+    MeteorView.js            Vue subjective de « Pluie de Météores » : bulle, HUD
 ```
 
 Les dossiers `node_modules/` et `client-app/dist/` (installateur généré) ne sont pas
@@ -350,8 +371,9 @@ message refusé est remis dans le champ de saisie.
   sont conservés après le retour au lobby.
 - Une partie longue (6 mini-jeux de 3 manches) peut dépasser une heure.
 - Ordre du registre (`MINI_GAMES`) : « Protocoles Holographiques », « Traversée sous Haute
-  Surveillance », « Bombardement Orbital », « Noyau Instable », « Balayage Laser », puis
-  « Zone de Quarantaine ».
+  Surveillance », « Bombardement Orbital », « Noyau Instable », « Balayage Laser »,
+  « Zone de Quarantaine », « Protocole Fantôme », « L'Œil de la Sentinelle », « Gravité Zéro »,
+  puis « Pluie de Météores ».
 - Déroulement de chaque manche : écran des règles (10 s au plus) → compte à rebours
   `3, 2, 1, GO` → manche → tableau des scores (5 s). L'écran des règles précède **chaque**
   manche. Après la dernière manche du dernier mini-jeu : podium final. Les mini-jeux à
@@ -486,6 +508,10 @@ puis documenté ici.
 | `unstable-core` | Noyau Instable | `server/minigames/NoyauInstable.js` (+ `ReactorArena.js`) | `client-app/minigames/NoyauInstable.js` (+ `NoyauView.js`) | Rester le dernier en vie |
 | `laser-sweep` | Balayage Laser | `server/minigames/BalayageLaser.js` (+ `LaserArena.js`) | `client-app/minigames/BalayageLaser.js` (+ `BalayageView.js`) | Rester le dernier en vie ; à la fin du temps, le plus de points de vie |
 | `quarantine-zone` | Zone de Quarantaine | `server/minigames/ZoneQuarantaine.js` (+ `QuarantineArena.js`) | `client-app/minigames/ZoneQuarantaine.js` (+ `QuarantineView.js`) | Rester le dernier en vie ; à la fin du temps, le plus d'oxygène |
+| `ghost-protocol` | Protocole Fantôme | `server/minigames/GhostProtocol.js` (+ `GhostArena.js`) | `client-app/minigames/GhostProtocol.js` (+ `GhostView.js`) | Rester le dernier en vie ; à la fin du temps, ex æquo des survivants, départagés par les éliminations |
+| `sentinel-eye` | L'Œil de la Sentinelle | `server/minigames/SentinelEye.js` (+ `SentinelArena.js`) | `client-app/minigames/SentinelEye.js` (+ `SentinelView.js`) | Arriver au terminal, dans l'ordre d'arrivée ; sinon aller le plus loin |
+| `zero-gravity` | Gravité Zéro | `server/minigames/ZeroGravity.js` (+ `DebrisField.js`) | `client-app/minigames/ZeroGravity.js` (+ `ZeroGravityView.js`) | Rester le dernier en vie |
+| `meteor-rain` | Pluie de Météores | `server/minigames/MeteorRain.js` (+ `MeteorArena.js`) | `client-app/minigames/MeteorRain.js` (+ `MeteorView.js`) | Rester le dernier en vie |
 
 ### Contrat d'un mini-jeu
 
@@ -493,8 +519,8 @@ puis documenté ici.
 `create` renvoie une manche exposant `getSetup()`, `setInput(playerId, input, live)`,
 `removePlayer(playerId)`, `step(dt, { live, timeMs })` →
 `{ events, eliminations: [{ playerId, by, cause }] }` et `getState()`.
-`cause` vaut `fall`, `shot`, `headshot`, `orb`, `explosion`, `laser` ou `radiation` (le
-gestionnaire central ajoute `disconnect`).
+`cause` vaut `fall`, `shot`, `headshot`, `orb`, `explosion`, `laser`, `radiation`, `plasma`,
+`sentinel` ou `meteor` (le gestionnaire central ajoute `disconnect`).
 Enregistrement : liste `MINI_GAMES` de `server/minigames/GameManager.js`.
 
 Compléments facultatifs du module :
@@ -999,6 +1025,94 @@ cyan** mobile protège les joueurs ; manche classique de **120 s**.
   sautent les murets qui les bloquent et déclenchent l'onde quand un adversaire proche du
   bord du dôme est devant eux.
 
+### Protocole Fantôme
+
+Infiltration en vue subjective dans un labyrinthe de coursives presque noir
+(`GhostArena.js`, généré à chaque manche : grille 17 × 17 de pas 3,5, murs de 4,2, boucles et
+salles). Manche classique de **70 s**.
+
+- Vitesse 6,2. **`Maj` maintenue = se faufiler** (accroupi, 2,8, silencieux) : dans ce mini-jeu
+  `sprint` de `game:input` signifie « se faufiler » et non sprinter.
+- **Bruit** : au-dessus de 1,2 unité par seconde, hors faufilement, le joueur est `noisy` : le
+  client dessine des anneaux au sol et joue des pas métalliques. Immobile ou faufilé, il est
+  quasi invisible (silhouette atténuée côté client).
+- **Sonar** (`E` ou clic gauche, recharge 3,5 s) : impulsion de 0,5 s, portée 26, qui révèle
+  1,5 s à travers les murs les silhouettes touchées (`revealed`, 0 à 1) ; le lanceur ralentit
+  (×0,35) pendant l'impulsion. Le sonar arme ensuite la **ruée plasma** pendant 1,5 s : un
+  second appui lance une ruée de 0,4 s (vitesse 23) qui élimine d'un contact (portée 1,15,
+  cause `plasma`) ; elle révèle le lanceur 1 s.
+- **Anti-camping** : après 45 s, un **flash rouge** (`redFlash`) révèle tout le monde 1,2 s,
+  toutes les 5 s. `game.nextFlashMs` donne l'échéance.
+- Le serveur diffuse toutes les positions : le noir et la discrétion sont **des effets
+  d'affichage du client**, la vérité reste côté serveur.
+- Fin : dernier en vie ou fin du temps ; survivants ex æquo, départagés par les éliminations.
+- **Bots** (`GhostProtocolBot.js`) : embuscade immobile dans un coin sombre, sonar régulier,
+  puis ruée sur la silhouette révélée la plus proche (chemins de `shared/gridPath.js`). Ils ne
+  voient un adversaire que s'il est révélé, bruyant (portée 15) ou tout proche (3,5).
+
+### L'Œil de la Sentinelle
+
+« 1, 2, 3, Soleil » mortel en vue subjective, dans un hall de 24 × 80 (`SentinelArena.js`).
+Une tourelle géante au fond surveille les joueurs, qui partent du côté opposé et doivent
+atteindre le **terminal d'arrêt**. Manche classique de **60 s**.
+
+- **3 points de vie**, vitesse 6,5. Cycle : phase **verte** (5 s au début, puis 3,5 à 5,5 s) →
+  **alerte** 1 s (`sentinelAlert`, alarme) → phase **rouge** de 2,2 à 3,8 s (`sentinelRed`) →
+  retour au vert (`sentinelGreen`).
+- En phase rouge, tout joueur **exposé** (en ligne de vue de la tourelle, hors abri) qui bouge
+  (> 0,8 unité par seconde) ou tourne la caméra brusquement (0,7 rad en 0,25 s) est touché
+  (`sentinelHit`, -1 point de vie, 1,2 s d'invulnérabilité) ; 0,25 s de grâce au début de la
+  phase. À 0 point de vie : élimination (cause `sentinel`).
+- **Brouillage** (`E` ou clic gauche, recharge 4 s) : onde dans un cône de 15° (portée 14) qui
+  fait **glisser** un adversaire pendant 0,6 s (donc en mouvement en phase rouge). S'il est
+  touché dans les 5 s, l'élimination est créditée à l'auteur. Sans cible, la même touche
+  active un **micro-bouclier** de 0,8 s (`sentinelShield`) qui absorbe un tir (`blocked`).
+- Arrivée au terminal (`escaped`) : le joueur est sauvé et suit les autres en spectateur. La
+  manche s'arrête quand plus personne n'est en course.
+- Classement : les sauvés devant, par **ordre d'arrivée**, puis les autres selon leur avancée
+  vers le terminal (`getSurvivorScore`), puis les éliminations.
+- **Bots** (`SentinelEyeBot.js`) : avancent en phase verte par un chemin de grille, s'immobilisent
+  après un temps de réaction à l'alerte, et brouillent les joueurs placés devant eux pendant
+  que la Sentinelle regarde.
+
+### Gravité Zéro
+
+Survie sur un champ de débris flottant au-dessus du vide (`DebrisField.js`), en vue subjective.
+Manche classique de **90 s**.
+
+- Gravité : **1 G**, **0,35 G** ou **1,8 G**, changée toutes les **10 s** ; l'avertissement
+  (`gravityWarn`, 2 s avant) annonce la suivante, puis `gravityShift`. `game` :
+  `{ gravity, nextGravity, shiftInMs, warning }`. Le serveur applique la gravité par
+  `gravityScale` de `shared/avatarPhysics.js`.
+- **Canon à impulsion** (`E` ou clic gauche, recharge 2 s) : cône de 35° (portée 9), repousse
+  fort (16, élan vertical 4,5) et étourdit 0,4 s ; recul de 4 pour le tireur. Une chute sous la
+  hauteur -12 élimine (cause `fall`), créditée au dernier tireur pendant 4 s.
+- Saut avec `Espace`. Les débris sont des plateformes fixes de tailles différentes ; un joueur
+  sans appui tombe.
+- Fin : dernier en vie ou fin du temps (survivants ex æquo, départagés par les éliminations).
+- **Bots** (`ZeroGravityBot.js`) : sautent de débris en débris par le chemin le plus court vers
+  l'adversaire le plus proche, adaptent leurs sauts à la gravité en cours et tirent le canon
+  quand un adversaire est aligné devant eux.
+
+### Pluie de Météores
+
+Dernier survivant sur une plateforme circulaire (rayon 20) en plaques de 3 destructibles
+(`MeteorArena.js`), en vue subjective. Manche classique de **90 s**.
+
+- Un météore s'annonce par un **cercle rouge** au sol 2 s avant l'impact (`meteorWarn`), puis
+  frappe (`meteorImpact`) : les plaques du rayon sont détruites (`tiles`), le cœur (45 % du
+  rayon) élimine (cause `meteor`, sans auteur) et le souffle repousse. Le niveau monte toutes les
+  12 s (jusqu'à 7) : plus de météores, plus gros (rayon 2,8, +0,45 par niveau, 6 au plus).
+  Premier impact 3 s après le « GO ».
+- **Bulle déflectrice** (`E` ou clic gauche, 1 s, recharge 3,5 s, rayon 3) : repousse les
+  voisins (`bubble`) ; une chute dans le vide est créditée au dernier qui a repoussé la victime
+  (4 s, cause `fall`).
+- `game` : `{ level, plates, meteors: [{ id, x, z, radius, leftMs }] }`, où `plates` est la
+  chaîne des plaques restantes.
+- Fin : dernier en vie ou fin du temps (survivants ex æquo, départagés par les éliminations).
+- **Bots** (`MeteorRainBot.js`) : fuient les cercles d'alerte, contournent les trous (en
+  sautant les plus étroits) et lèvent la bulle quand un voisin menace de les pousser vers un trou.
+
 ### Touches modifiables et tableau des scores
 
 - Bouton « Touches » (barre d'outils) : ouvre le menu `ui/keybindings.js`. Chaque action
@@ -1091,7 +1205,7 @@ propre orbe est en main), `capturedFrom` (identifiant du propriétaire de l'orbe
 | `type` | Données en plus | Mini-jeu |
 |--------|-----------------|----------|
 | `jump` | `playerId` | tous |
-| `eliminated` | `playerId`, `by` (peut valoir `null`), `cause` : `fall`, `shot`, `headshot`, `orb` ou `disconnect` | tous |
+| `eliminated` | `playerId`, `by` (peut valoir `null`), `cause` : `fall`, `shot`, `headshot`, `orb`, `explosion`, `laser`, `radiation`, `plasma`, `sentinel`, `meteor` ou `disconnect` | tous |
 | `push` | `playerId`, `hits` : identifiants touchés | `holographic-protocols` |
 | `shot` | `playerId`, `from: { x, y, z }`, `to: { x, y, z }`, `hit` (identifiant ou `null`), `zone` (`body`, `head` ou `null`), `lethal` (booléen) | `hangar-escape` |
 | `escaped` | `playerId` | `hangar-escape` |
@@ -1123,6 +1237,21 @@ propre orbe est en main), `capturedFrom` (identifiant du propriétaire de l'orbe
 | `laserHit` | `playerId`, `source` : `beam` ou `floor`, `hp` (restants) | `laser-sweep` |
 | `wave` | `playerId`, `hits` : identifiants repoussés | `quarantine-zone` |
 | `domeShrink` | aucune | `quarantine-zone` |
+| `sonar` | `playerId`, `x`, `z` | `ghost-protocol` |
+| `ghostDash` | `playerId` | `ghost-protocol` |
+| `redFlash` | aucune | `ghost-protocol` |
+| `sentinelAlert` | aucune (alerte de 1 s avant la phase rouge) | `sentinel-eye` |
+| `sentinelRed` | aucune | `sentinel-eye` |
+| `sentinelGreen` | aucune | `sentinel-eye` |
+| `sentinelHit` | `playerId`, `hp` (restants), `blocked` (absorbé par un micro-bouclier) | `sentinel-eye` |
+| `sentinelShield` | `playerId` | `sentinel-eye` |
+| `jam` | `playerId`, `hits` : identifiants brouillés | `sentinel-eye` |
+| `gravityWarn` | `gravity` (la prochaine) | `zero-gravity` |
+| `gravityShift` | `gravity` (la nouvelle) | `zero-gravity` |
+| `impulse` | `playerId`, `hits` : identifiants repoussés | `zero-gravity` |
+| `meteorWarn` | `id`, `x`, `z`, `radius`, `ms` | `meteor-rain` |
+| `meteorImpact` | `id`, `x`, `z`, `radius`, `tiles` : plaques détruites | `meteor-rain` |
+| `bubble` | `playerId` | `meteor-rain` |
 
 `game` (propre au mini-jeu) pour `holographic-protocols` :
 `{ wave, stage, stageMs, target, paused, tiles }` où `stage` vaut `idle` (avant la première
@@ -1159,6 +1288,16 @@ beams, alarm, phaseLeftMs, tiles }`, où `tiles` est une chaîne de 36 caractèr
 
 Champs de joueur ajoutés par `quarantine-zone` : `pitch`, `oxygen` (0 à 1), `inDome`,
 `cooldown` (onde), `knocked`. `game` : `{ x, z, radius, shrinking }` (le dôme).
+
+Champs de joueur ajoutés par `ghost-protocol` : `pitch`, `crouched`, `noisy`, `revealed`
+(0 à 1), `ability` (`sonar` ou `dash` armé), `cooldown` (sonar). `game` : `{ nextFlashMs }`.
+Par `sentinel-eye` : `pitch`, `hp` (0 à 3), `invulnerable`, `saved`, `rank` (ordre d'arrivée,
+0 si non arrivé), `shield`, `exposed`, `cooldown` (brouillage), `gliding`. `game` :
+`{ phase, phaseLeftMs }`, où `phase` vaut `green`, `alert` ou `red`. L'événement `escaped`
+sert aussi à `sentinel-eye` (arrivée au terminal). Par `zero-gravity` : `pitch`, `cooldown`
+(canon), `stun`. `game` : `{ gravity, nextGravity, shiftInMs, warning }`. Par `meteor-rain` :
+`pitch`, `cooldown` (bulle), `bubble` (fraction restante), `stun`. `game` : `{ level, plates,
+meteors }`. Le `setup` de chaque mini-jeu décrit son arène (labyrinthe, hall, débris, plaques).
 
 Données de `tournament:phase` :
 

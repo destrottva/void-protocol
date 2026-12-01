@@ -815,6 +815,10 @@ button.emote {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-right: 0.3rem;
+  scrollbar-width: thin;
 }
 
 .settings .game-card {
@@ -847,6 +851,22 @@ button.emote {
 
 .settings .game-card.quarantine-zone {
   --accent: #7dff4a;
+}
+
+.settings .game-card.ghost-protocol {
+  --accent: #c46bff;
+}
+
+.settings .game-card.sentinel-eye {
+  --accent: #ffb02e;
+}
+
+.settings .game-card.zero-gravity {
+  --accent: #7de0ff;
+}
+
+.settings .game-card.meteor-rain {
+  --accent: #ff7a3a;
 }
 
 .game-card > .icon {
